@@ -193,4 +193,5 @@ end)
 
 game:BindToClose(function()
 	DataProfileService.saveAllActive()
+	DataProfileService.waitForSaves(25)
 end)

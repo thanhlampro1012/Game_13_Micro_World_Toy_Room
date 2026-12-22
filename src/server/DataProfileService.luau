@@ -48,6 +48,7 @@ local STAT_KEYS = { "escapes", "kitchenEscapes", "keyPresses", "distractions", "
 local MAX_PURCHASE_LOG = 60
 
 local profiles: { [number]: StoredProfile } = {}
+local savesInFlight = 0
 local dirty: { [number]: boolean } = {}
 local loadOk: { [number]: boolean } = {}
 local store: DataStore? = nil
@@ -478,12 +479,21 @@ function DataProfileService.hasPurchase(plr: Player, purchaseId: string): boolea
 end
 
 function DataProfileService.recordPurchase(plr: Player, purchaseId: string): boolean
-	local p = DataProfileService.get(plr)
+	local p = profiles[plr.UserId]
+	if not p then
+		return false -- chưa tải hồ sơ (get() sẽ trả hồ sơ TẠM): để Roblox gọi lại sau
+	end
+	if table.find(p.purchases, purchaseId) then
+		return true
+	end
 	table.insert(p.purchases, purchaseId)
 	while #p.purchases > MAX_PURCHASE_LOG do
 		table.remove(p.purchases, 1)
 	end
 	dirty[plr.UserId] = true
+	if not store then
+		return true -- Studio chưa bật API DataStore: danh sách trong phiên vẫn chống cộng đôi
+	end
 	return DataProfileService.savePlayer(plr.UserId)
 end
 
@@ -496,11 +506,13 @@ function DataProfileService.savePlayer(userId: number): boolean
 		return true
 	end
 	dirty[userId] = false
+	savesInFlight += 1
 	local ok = pcall(function()
 		(store :: DataStore):UpdateAsync("u_" .. tostring(userId), function(_old: unknown)
 			return snap
 		end)
 	end)
+	savesInFlight -= 1
 	if not ok then
 		dirty[userId] = true
 	end
@@ -517,6 +529,14 @@ end
 function DataProfileService.saveAllActive()
 	for _, plr in ipairs(Players:GetPlayers()) do
 		DataProfileService.savePlayer(plr.UserId)
+	end
+end
+
+-- BindToClose: chờ các lần lưu đang chạy (kể cả của người vừa rời) xong rồi mới cho server tắt
+function DataProfileService.waitForSaves(timeoutSec: number)
+	local deadline = os.clock() + timeoutSec
+	while savesInFlight > 0 and os.clock() < deadline do
+		task.wait(0.1)
 	end
 end
 
