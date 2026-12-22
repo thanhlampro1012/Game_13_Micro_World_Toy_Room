@@ -33,10 +33,13 @@ export type StoredProfile = {
 	purchases: { string },
 }
 
+-- nameEn/nameVi (nếu có) được chèn làm tham số {1} theo ngôn ngữ người chơi khi hiện toast
 export type ActionResult = {
 	ok: boolean,
 	key: string,
 	args: { string | number },
+	nameEn: string?,
+	nameVi: string?,
 }
 
 local DataProfileService = {}
@@ -357,7 +360,7 @@ function DataProfileService.buyUpgrade(plr: Player, upgId: string): ActionResult
 	p.coins -= cost
 	p.upgrades[upgId] = lvl + 1
 	touch(plr, p)
-	return { ok = true, key = "msg_upgraded", args = { upgId, lvl + 1 } }
+	return { ok = true, key = "msg_upgraded", args = { lvl + 1 }, nameEn = spec.nameEn, nameVi = spec.nameVi }
 end
 
 function DataProfileService.claimDaily(plr: Player): ActionResult
@@ -441,7 +444,7 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, hasPass:
 			p.equippedBackpack = s.id
 		end
 		touch(plr, p)
-		return { ok = true, key = "msg_skin_bought", args = { s.id } }
+		return { ok = true, key = "msg_skin_bought", args = {}, nameEn = s.nameEn, nameVi = s.nameVi }
 	end
 	if s.kind == "rope" then
 		p.equippedRope = s.id
@@ -449,7 +452,7 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, hasPass:
 		p.equippedBackpack = s.id
 	end
 	touch(plr, p)
-	return { ok = true, key = "msg_skin_equipped", args = { s.id } }
+	return { ok = true, key = "msg_skin_equipped", args = {}, nameEn = s.nameEn, nameVi = s.nameVi }
 end
 
 function DataProfileService.grantSkin(plr: Player, skinId: string)

@@ -34,6 +34,10 @@ Ngày: 2026-12-22 · Phạm vi: toàn bộ `src/`, `tools/`, `tests/` sau khi l�
 - **Lỗi tìm thấy:** vồ 0.75s, bán kính 9.5 → trễ 0.25s chỉ chạy được 9.0 stud: **không thể né**.
 - **Sửa:** `CAT_POUNCE_TIME` 0.9s, `CAT_POUNCE_RADIUS` 9.0 → trễ 0.35s vẫn chạy được 9.9 stud. Có test khoá lại.
 
+## Bổ sung (rà chéo khi làm Game 14)
+- **Lỗi tìm thấy:** toast "Đã nâng … lên Lv.x" và "Đã mở khoá …" hiện ID thô (`long_clip`, `golden_clip`) thay vì tên.
+- **Sửa:** `ActionResult` mang thêm `nameEn/nameVi`; `ToyRoomSurvivalService.notifyResult` chèn tên đúng ngôn ngữ làm tham số `{1}`.
+
 ## Kết quả cuối
 ```
 python -X utf8 tools/verify_project.py   (có LUAU_BIN, LUAU_LSP_BIN, LUAU_DEFS)

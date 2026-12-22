@@ -196,6 +196,20 @@ function ToyRoomSurvivalService.notify(plr: Player, key: string, args: { string 
 	end
 end
 
+-- Toast cho kết quả hành động: chèn tên (EN/VI) làm tham số {1}
+function ToyRoomSurvivalService.notifyResult(plr: Player, key: string, args: { string | number }, nameEn: string?, nameVi: string?)
+	local lang = langOf(plr)
+	local full: { string | number } = {}
+	if nameEn then
+		local nm: string | number = if lang == "vi" then (nameVi or nameEn) else nameEn
+		table.insert(full, nm)
+	end
+	for _, a in ipairs(args) do
+		table.insert(full, a)
+	end
+	ToyRoomSurvivalService.notify(plr, key, full)
+end
+
 local function notifyAllWith(build: (lang: Lang) -> string)
 	local r = remotesRef
 	if not r then

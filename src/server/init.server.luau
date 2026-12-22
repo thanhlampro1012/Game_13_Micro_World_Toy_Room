@@ -164,7 +164,7 @@ shopR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown, argRaw: unkno
 		end
 	end
 	if res then
-		notify(plr, res.key, res.args)
+		ToyRoomSurvivalService.notifyResult(plr, res.key, res.args, res.nameEn, res.nameVi)
 		ToyRoomSurvivalService.refresh(plr)
 	end
 end)
