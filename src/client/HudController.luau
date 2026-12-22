@@ -1,9 +1,14 @@
 --!strict
 -- src/client/HudController.luau
--- Giao diện tươi sáng PC & Mobile (<=392px) có nút [E]/[F]/[R], Help Modal & Shop song ngữ đầy đủ
+-- HUD song ngữ PC & Mobile (Pha 4.1): bố cục do HudLayout tính (≤392px vẫn bấm được [E]/[F]/[R]),
+-- thanh tiếng ồn + trạng thái Mèo Boss, cửa hàng nhiều mục (nhiệm vụ, quà ngày, nâng cấp,
+-- trang phục, Robux, thành tựu, mã quà) và hiệu ứng FxCue từ server.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -12,10 +17,13 @@ local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 
-local EffectsAndAudioController = require(script.Parent:WaitForChild("EffectsAndAudioController"))
+local Effects = require(script.Parent:WaitForChild("EffectsAndAudioController"))
+local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
 
 type StatePayload = GameTypes.StatePayload
+type FxCue = GameTypes.FxCue
 type Lang = Localization.Lang
+type Rect = HudLayout.Rect
 
 export type ClientRemotes = {
 	grappleHook: RemoteEvent,
@@ -26,9 +34,29 @@ export type ClientRemotes = {
 	setLanguage: RemoteEvent,
 	stateSync: RemoteEvent,
 	toastNotify: RemoteEvent,
+	fxCue: RemoteEvent,
 }
 
 local HudController = {}
+
+-- Bảng màu: chữ trắng trên nền tối đủ tương phản (≥ 4.5:1)
+local COL = {
+	panel = Color3.fromRGB(15, 23, 42),
+	panel2 = Color3.fromRGB(30, 41, 59),
+	cream = Color3.fromRGB(255, 251, 235),
+	ink = Color3.fromRGB(15, 23, 42),
+	gold = Color3.fromRGB(250, 204, 21),
+	white = Color3.fromRGB(248, 250, 252),
+	muted = Color3.fromRGB(203, 213, 225),
+	amber = Color3.fromRGB(180, 83, 9),
+	purple = Color3.fromRGB(126, 34, 206),
+	green = Color3.fromRGB(21, 128, 61),
+	blue = Color3.fromRGB(29, 78, 216),
+	red = Color3.fromRGB(185, 28, 28),
+	slate = Color3.fromRGB(51, 65, 85),
+	teal = Color3.fromRGB(15, 118, 110),
+	gray = Color3.fromRGB(71, 85, 105),
+}
 
 local function corner(p: GuiObject, r: number)
 	local c = Instance.new("UICorner")
@@ -40,121 +68,175 @@ local function stroke(p: GuiObject, col: Color3, thick: number)
 	local s = Instance.new("UIStroke")
 	s.Color = col
 	s.Thickness = thick
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Parent = p
 end
 
-local function addTextLimit(obj: GuiObject, minSz: number, maxSz: number)
+local function textLimit(obj: GuiObject, minSz: number, maxSz: number)
 	local tc = Instance.new("UITextSizeConstraint")
 	tc.MinTextSize = minSz
 	tc.MaxTextSize = maxSz
 	tc.Parent = obj
 end
 
-local function mkBtn(parent: Instance, name: string, txt: string, size: UDim2, pos: UDim2, bg: Color3): TextButton
+local function place(obj: GuiObject, r: Rect)
+	obj.Position = UDim2.fromOffset(r.x, r.y)
+	obj.Size = UDim2.fromOffset(r.w, r.h)
+end
+
+local function mkLabel(parent: Instance, name: string, color: Color3, font: Enum.Font, maxSz: number): TextLabel
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.BackgroundTransparency = 1
+	l.TextColor3 = color
+	l.Font = font
+	l.TextScaled = true
+	l.Text = ""
+	l.Parent = parent
+	textLimit(l, 9, maxSz)
+	return l
+end
+
+local function mkBtn(parent: Instance, name: string, bg: Color3, maxSz: number): TextButton
 	local b = Instance.new("TextButton")
 	b.Name = name
-	b.Size = size
-	b.Position = pos
 	b.BackgroundColor3 = bg
-	b.TextColor3 = Color3.fromRGB(248, 250, 252)
+	b.TextColor3 = COL.white
 	b.Font = Enum.Font.GothamBold
 	b.TextScaled = true
-	b.Text = txt
+	b.AutoButtonColor = true
+	b.Text = ""
 	b.Parent = parent
-	corner(b, 8)
-	addTextLimit(b, 9, 14)
+	corner(b, 10)
+	textLimit(b, 10, maxSz)
 	return b
+end
+
+local function rowFrame(parent: Instance, order: number, height: number): Frame
+	local f = Instance.new("Frame")
+	f.Name = "Row" .. tostring(order)
+	f.LayoutOrder = order
+	f.Size = UDim2.new(1, -6, 0, height)
+	f.BackgroundColor3 = COL.panel2
+	f.Parent = parent
+	corner(f, 10)
+	return f
+end
+
+type Row = { frame: Frame, label: TextLabel, button: TextButton }
+
+local function mkRow(parent: Instance, order: number, btnColor: Color3): Row
+	local f = rowFrame(parent, order, 48)
+	local l = mkLabel(f, "Label", COL.white, Enum.Font.GothamMedium, 14)
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Position = UDim2.new(0, 10, 0, 4)
+	l.Size = UDim2.new(0.62, -12, 1, -8)
+	local b = mkBtn(f, "Action", btnColor, 14)
+	b.AnchorPoint = Vector2.new(1, 0.5)
+	b.Position = UDim2.new(1, -4, 0.5, 0)
+	b.Size = UDim2.new(0.38, -4, 0, 44)
+	return { frame = f, label = l, button = b }
+end
+
+local function mkHeader(parent: Instance, order: number): TextLabel
+	local l = mkLabel(parent, "Header" .. tostring(order), COL.gold, Enum.Font.GothamBold, 15)
+	l.LayoutOrder = order
+	l.Size = UDim2.new(1, -6, 0, 26)
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	return l
+end
+
+local function nameOf(lang: Lang, en: string, vi: string): string
+	return if lang == "vi" then vi else en
 end
 
 function HudController.init(remotes: ClientRemotes)
 	local plr = Players.LocalPlayer
 	local lang: Lang = Localization.detectLang(plr.LocaleId)
 	remotes.setLanguage:FireServer(lang)
+	local T = function(key: string): string
+		return Localization.t(lang, key)
+	end
+	local F = function(key: string, args: { string | number }): string
+		return Localization.fmt(lang, key, args)
+	end
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "ToyRoomHUD"
 	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = plr:WaitForChild("PlayerGui")
+	Effects.init(gui)
 
+	-- ===== Thanh trên =====
 	local top = Instance.new("Frame")
-	top.AnchorPoint = Vector2.new(0.5, 0)
-	top.Position = UDim2.new(0.5, 0, 0, 8)
-	top.Size = UDim2.new(0.96, 0, 0, 44)
-	top.BackgroundColor3 = Color3.fromRGB(255, 251, 235)
-	top.BackgroundTransparency = 0.05
+	top.Name = "TopBar"
+	top.BackgroundColor3 = COL.cream
+	top.BackgroundTransparency = 0.04
 	top.Parent = gui
 	corner(top, 12)
-	stroke(top, Color3.fromRGB(245, 158, 11), 2)
-	local tmax = Instance.new("UISizeConstraint")
-	tmax.MaxSize = Vector2.new(780, 48)
-	tmax.Parent = top
+	stroke(top, COL.amber, 2)
 
-	local lblStatus = Instance.new("TextLabel")
-	lblStatus.Size = UDim2.new(0.36, -6, 1, -8)
-	lblStatus.Position = UDim2.new(0, 8, 0, 4)
-	lblStatus.BackgroundTransparency = 1
-	lblStatus.TextColor3 = Color3.fromRGB(15, 23, 42)
-	lblStatus.Font = Enum.Font.GothamBold
-	lblStatus.TextScaled = true
+	local lblStatus = mkLabel(top, "Status", COL.ink, Enum.Font.GothamBold, 15)
 	lblStatus.TextXAlignment = Enum.TextXAlignment.Left
-	lblStatus.Text = "PARTS 0/4"
-	lblStatus.Parent = top
-	addTextLimit(lblStatus, 9, 14)
+	local lblCoins = mkLabel(top, "Coins", COL.amber, Enum.Font.GothamBold, 15)
+	lblCoins.TextXAlignment = Enum.TextXAlignment.Right
+	local btnLang = mkBtn(top, "LangBtn", COL.slate, 14)
+	local btnSfx = mkBtn(top, "SfxBtn", COL.slate, 14)
+	local btnHelp = mkBtn(top, "HelpBtn", COL.gray, 16)
+	local btnShop = mkBtn(top, "ShopBtn", COL.green, 15)
+	local topBtns = { btnLang, btnSfx, btnHelp, btnShop }
 
-	local lblCoins = Instance.new("TextLabel")
-	lblCoins.Size = UDim2.new(0.28, 0, 1, -8)
-	lblCoins.Position = UDim2.new(0.36, 0, 0, 4)
-	lblCoins.BackgroundTransparency = 1
-	lblCoins.TextColor3 = Color3.fromRGB(180, 83, 9)
-	lblCoins.Font = Enum.Font.GothamBold
-	lblCoins.TextScaled = true
-	lblCoins.Text = "260 Xu | 100 HP"
-	lblCoins.Parent = top
-	addTextLimit(lblCoins, 9, 13)
+	-- ===== Thanh tiếng ồn + trạng thái Mèo =====
+	local noiseBg = Instance.new("Frame")
+	noiseBg.Name = "NoiseMeter"
+	noiseBg.BackgroundColor3 = COL.panel
+	noiseBg.BackgroundTransparency = 0.15
+	noiseBg.Parent = gui
+	corner(noiseBg, 9)
+	local noiseFill = Instance.new("Frame")
+	noiseFill.Name = "Fill"
+	noiseFill.BackgroundColor3 = COL.green
+	noiseFill.Size = UDim2.fromScale(0, 1)
+	noiseFill.Parent = noiseBg
+	corner(noiseFill, 9)
+	local noiseLbl = mkLabel(noiseBg, "Label", COL.white, Enum.Font.GothamBold, 12)
+	noiseLbl.Size = UDim2.fromScale(1, 1)
+	noiseLbl.ZIndex = 2
 
-	local btnLang = mkBtn(top, "LangBtn", string.upper(lang), UDim2.new(0.08, -2, 0, 30), UDim2.new(0.64, 0, 0, 7), Color3.fromRGB(51, 65, 85))
-	local btnSfx = mkBtn(top, "SfxBtn", Localization.t(lang, "btn_sfx_on"), UDim2.new(0.08, -2, 0, 30), UDim2.new(0.72, 2, 0, 7), Color3.fromRGB(51, 65, 85))
-	local btnHelp = mkBtn(top, "HelpBtn", "?", UDim2.new(0.06, -2, 0, 30), UDim2.new(0.80, 4, 0, 7), Color3.fromRGB(71, 85, 105))
-	local btnShop = mkBtn(top, "ShopBtn", Localization.t(lang, "btn_shop"), UDim2.new(0.13, -8, 0, 30), UDim2.new(0.87, 2, 0, 7), Color3.fromRGB(22, 163, 74))
+	local catLbl = mkLabel(gui, "CatStatus", COL.white, Enum.Font.GothamBold, 14)
+	catLbl.BackgroundColor3 = COL.panel
+	catLbl.BackgroundTransparency = 0.2
+	corner(catLbl, 8)
 
-	local banner = Instance.new("TextLabel")
-	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(0.5, 0, 0, 58)
-	banner.Size = UDim2.new(0.92, 0, 0, 28)
-	banner.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	local banner = mkLabel(gui, "Banner", Color3.fromRGB(254, 240, 138), Enum.Font.GothamMedium, 14)
+	banner.BackgroundColor3 = COL.panel
 	banner.BackgroundTransparency = 0.2
-	banner.TextColor3 = Color3.fromRGB(254, 240, 138)
-	banner.Font = Enum.Font.GothamMedium
-	banner.TextScaled = true
-	banner.Text = ""
-	banner.Parent = gui
 	corner(banner, 8)
-	addTextLimit(banner, 9, 13)
-	local bmax = Instance.new("UISizeConstraint")
-	bmax.MaxSize = Vector2.new(640, 32)
-	bmax.Parent = banner
 
-	local toast = Instance.new("TextLabel")
-	toast.AnchorPoint = Vector2.new(0.5, 0)
-	toast.Position = UDim2.new(0.5, 0, 0, 92)
-	toast.Size = UDim2.new(0.88, 0, 0, 28)
-	toast.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
-	toast.TextColor3 = Color3.fromRGB(255, 255, 255)
-	toast.Font = Enum.Font.GothamBold
-	toast.TextScaled = true
+	local toast = mkLabel(gui, "Toast", COL.white, Enum.Font.GothamBold, 14)
+	toast.BackgroundColor3 = COL.green
 	toast.Visible = false
-	toast.Parent = gui
+	toast.ZIndex = 5
 	corner(toast, 8)
-	addTextLimit(toast, 9, 13)
-	local toastMax = Instance.new("UISizeConstraint")
-	toastMax.MaxSize = Vector2.new(480, 32)
-	toastMax.Parent = toast
+
+	local bigTitle = mkLabel(gui, "RoomTitle", COL.gold, Enum.Font.FredokaOne, 48)
+	bigTitle.AnchorPoint = Vector2.new(0.5, 0.5)
+	bigTitle.Position = UDim2.fromScale(0.5, 0.38)
+	bigTitle.Size = UDim2.new(0.9, 0, 0, 64)
+	bigTitle.TextStrokeTransparency = 0.2
+	bigTitle.TextTransparency = 1
+	bigTitle.TextStrokeColor3 = COL.ink
+	bigTitle.ZIndex = 6
 
 	local toastSeq = 0
-	local function showToast(msg: string)
+	local function showToast(msg: string, color: Color3)
 		toastSeq += 1
 		local mySeq = toastSeq
 		toast.Text = msg
+		toast.BackgroundColor3 = color
 		toast.Visible = true
 		task.delay(2.8, function()
 			if toastSeq == mySeq then
@@ -163,240 +245,531 @@ function HudController.init(remotes: ClientRemotes)
 		end)
 	end
 
-	local dock = Instance.new("Frame")
-	dock.AnchorPoint = Vector2.new(0.5, 1)
-	dock.Position = UDim2.new(0.5, 0, 1, -12)
-	dock.Size = UDim2.new(0.96, 0, 0, 56)
-	dock.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
-	dock.BackgroundTransparency = 0.12
-	dock.Parent = gui
-	corner(dock, 14)
-	stroke(dock, Color3.fromRGB(250, 204, 21), 1.5)
-	local dmax = Instance.new("UISizeConstraint")
-	dmax.MaxSize = Vector2.new(600, 62)
-	dmax.Parent = dock
+	local function showBigTitle(msg: string)
+		bigTitle.Text = msg
+		bigTitle.TextTransparency = 0
+		bigTitle.TextStrokeTransparency = 0.2
+		TweenService:Create(
+			bigTitle,
+			TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 1.6),
+			{ TextTransparency = 1, TextStrokeTransparency = 1 }
+		):Play()
+	end
 
-	local btnGrapple = mkBtn(dock, "GrappleBtn", Localization.t(lang, "btn_grapple"), UDim2.new(0.31, 0, 0, 42), UDim2.new(0.02, 0, 0, 7), Color3.fromRGB(217, 119, 6))
-	local btnBand = mkBtn(dock, "BandBtn", Localization.t(lang, "btn_band"), UDim2.new(0.31, 0, 0, 42), UDim2.new(0.345, 0, 0, 7), Color3.fromRGB(147, 51, 234))
-	local btnGrab = mkBtn(dock, "GrabBtn", Localization.t(lang, "btn_grab"), UDim2.new(0.31, 0, 0, 42), UDim2.new(0.67, 0, 0, 7), Color3.fromRGB(22, 163, 74))
+	-- ===== 3 nút hành động (cảm ứng: cột phải trên nút nhảy · PC: dock đáy) =====
+	type ActionBtn = { btn: TextButton, cd: TextLabel, key: string, color: Color3 }
+	local actions: { ActionBtn } = {}
+	local actionDefs = {
+		{ key = "btn_grapple", color = COL.amber },
+		{ key = "btn_band", color = COL.purple },
+		{ key = "btn_grab", color = COL.green },
+	}
+	for i, def in ipairs(actionDefs) do
+		local b = mkBtn(gui, "Action" .. tostring(i), def.color, 16)
+		stroke(b, COL.gold, 2)
+		local cd = mkLabel(b, "Cooldown", COL.white, Enum.Font.GothamBold, 20)
+		cd.Size = UDim2.fromScale(1, 1)
+		cd.BackgroundColor3 = COL.ink
+		cd.BackgroundTransparency = 0.35
+		cd.Visible = false
+		corner(cd, 10)
+		table.insert(actions, { btn = b, cd = cd, key = def.key, color = def.color })
+	end
 
 	local function fireGrapple()
 		remotes.grappleHook:FireServer()
-		EffectsAndAudioController.playTone(1.5, 0.25)
+		Effects.playSwoosh(1.3)
 	end
 	local function fireBand()
 		remotes.fireRubberband:FireServer()
-		EffectsAndAudioController.playTone(1.15, 0.28)
+		Effects.playTone(1.15, 0.28)
 	end
 	local function fireGrab()
 		remotes.collectPart:FireServer()
-		EffectsAndAudioController.playTone(1.75, 0.25)
+		Effects.playTone(1.75, 0.25)
+	end
+	actions[1].btn.Activated:Connect(fireGrapple)
+	actions[2].btn.Activated:Connect(fireBand)
+	actions[3].btn.Activated:Connect(fireGrab)
+
+	-- ===== Modal dùng chung (Cửa hàng / Trợ giúp) =====
+	local modal = Instance.new("Frame")
+	modal.Name = "Modal"
+	modal.BackgroundColor3 = COL.panel
+	modal.Visible = false
+	modal.ZIndex = 10
+	modal.Parent = gui
+	corner(modal, 14)
+	stroke(modal, COL.gold, 2)
+
+	local modalTitle = mkLabel(modal, "Title", COL.gold, Enum.Font.GothamBold, 18)
+	modalTitle.TextXAlignment = Enum.TextXAlignment.Left
+	modalTitle.Position = UDim2.fromOffset(14, 8)
+	modalTitle.Size = UDim2.new(1, -120, 0, 30)
+	local btnClose = mkBtn(modal, "Close", COL.red, 14)
+	btnClose.AnchorPoint = Vector2.new(1, 0)
+	btnClose.Position = UDim2.new(1, -8, 0, 6)
+	btnClose.Size = UDim2.fromOffset(92, 44)
+
+	local function mkScroll(name: string): ScrollingFrame
+		local s = Instance.new("ScrollingFrame")
+		s.Name = name
+		s.Position = UDim2.fromOffset(10, 56)
+		s.Size = UDim2.new(1, -20, 1, -64)
+		s.BackgroundTransparency = 1
+		s.BorderSizePixel = 0
+		s.CanvasSize = UDim2.new()
+		s.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		s.ScrollingDirection = Enum.ScrollingDirection.Y
+		s.ScrollBarThickness = 6
+		s.Parent = modal
+		local ll = Instance.new("UIListLayout")
+		ll.Padding = UDim.new(0, 6)
+		ll.SortOrder = Enum.SortOrder.LayoutOrder
+		ll.Parent = s
+		return s
 	end
 
-	btnGrapple.MouseButton1Click:Connect(fireGrapple)
-	btnBand.MouseButton1Click:Connect(fireBand)
-	btnGrab.MouseButton1Click:Connect(fireGrab)
+	local shopList = mkScroll("ShopList")
+	local helpList = mkScroll("HelpList")
 
-	UserInputService.InputBegan:Connect(function(inp: InputObject, gp: boolean)
-		if gp then
-			return
-		end
-		if inp.KeyCode == Enum.KeyCode.E then
-			fireGrapple()
-		elseif inp.KeyCode == Enum.KeyCode.F then
-			fireBand()
-		elseif inp.KeyCode == Enum.KeyCode.R then
-			fireGrab()
-		end
+	local helpText = mkLabel(helpList, "Body", COL.muted, Enum.Font.Gotham, 15)
+	helpText.TextScaled = false
+	helpText.TextSize = 15
+	helpText.TextWrapped = true
+	helpText.TextXAlignment = Enum.TextXAlignment.Left
+	helpText.TextYAlignment = Enum.TextYAlignment.Top
+	helpText.AutomaticSize = Enum.AutomaticSize.Y
+	helpText.Size = UDim2.new(1, -8, 0, 0)
+
+	-- Cửa hàng: từng mục có LayoutOrder cố định
+	local order = 0
+	local function nextOrder(): number
+		order += 1
+		return order
+	end
+
+	local hdrDaily = mkHeader(shopList, nextOrder())
+	local dailyRow = mkRow(shopList, nextOrder(), COL.blue)
+	dailyRow.button.Activated:Connect(function()
+		Effects.playClick()
+		remotes.shopAction:FireServer("daily", "")
 	end)
 
-	-- Shop modal (song ngữ + cấp độ/giá + GamePasses & DevProducts + tiến độ quest)
-	local shop = Instance.new("Frame")
-	shop.AnchorPoint = Vector2.new(0.5, 0.5)
-	shop.Position = UDim2.new(0.5, 0, 0.5, 0)
-	shop.Size = UDim2.new(0.92, 0, 0, 330)
-	shop.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
-	shop.Visible = false
-	shop.Parent = gui
-	corner(shop, 14)
-	stroke(shop, Color3.fromRGB(250, 204, 21), 2)
-	local smax = Instance.new("UISizeConstraint")
-	smax.MaxSize = Vector2.new(440, 348)
-	smax.Parent = shop
-
-	local shopHeader = Instance.new("TextLabel")
-	shopHeader.Size = UDim2.new(0.7, 0, 0, 30)
-	shopHeader.Position = UDim2.new(0, 14, 0, 8)
-	shopHeader.BackgroundTransparency = 1
-	shopHeader.TextColor3 = Color3.fromRGB(250, 204, 21)
-	shopHeader.Font = Enum.Font.GothamBold
-	shopHeader.TextScaled = true
-	shopHeader.TextXAlignment = Enum.TextXAlignment.Left
-	shopHeader.Text = Localization.t(lang, "btn_shop")
-	shopHeader.Parent = shop
-	addTextLimit(shopHeader, 11, 16)
-
-	local closeShop = mkBtn(shop, "CloseShop", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 28), UDim2.new(1, -84, 0, 10), Color3.fromRGB(220, 38, 38))
-	closeShop.MouseButton1Click:Connect(function()
-		shop.Visible = false
-	end)
-
-	local listScroll = Instance.new("ScrollingFrame")
-	listScroll.Size = UDim2.new(1, -24, 0, 182)
-	listScroll.Position = UDim2.new(0, 12, 0, 46)
-	listScroll.BackgroundTransparency = 1
-	listScroll.CanvasSize = UDim2.new(0, 0, 0, 400)
-	listScroll.ScrollBarThickness = 4
-	listScroll.Parent = shop
-	local ll = Instance.new("UIListLayout")
-	ll.Padding = UDim.new(0, 6)
-	ll.Parent = listScroll
-
-	local upgButtons: { [string]: { btn: TextButton, nameEn: string, nameVi: string, baseCost: number, stepCost: number, maxLevel: number } } = {}
-	for _, upg in ipairs(GameConfig.F2P_UPGRADES) do
-		local ub = mkBtn(listScroll, "Upg_" .. upg.id, upg.nameEn, UDim2.new(1, -8, 0, 34), UDim2.new(0, 0, 0, 0), Color3.fromRGB(30, 41, 59))
-		local uIdCopy = upg.id
-		ub.MouseButton1Click:Connect(function()
-			remotes.shopAction:FireServer("upgrade", uIdCopy)
+	local hdrQuests = mkHeader(shopList, nextOrder())
+	local questRows: { [string]: Row } = {}
+	for _, q in ipairs(GameConfig.DAILY_QUESTS) do
+		local r = mkRow(shopList, nextOrder(), COL.purple)
+		local qid = q.id
+		r.button.Activated:Connect(function()
+			Effects.playClick()
+			remotes.shopAction:FireServer("quest", qid)
 		end)
-		upgButtons[upg.id] = { btn = ub, nameEn = upg.nameEn, nameVi = upg.nameVi, baseCost = upg.baseCost, stepCost = upg.stepCost, maxLevel = upg.maxLevel }
-	end
-	for passKey, spec in pairs(MonetizationConfig.GAMEPASSES) do
-		local pb = mkBtn(listScroll, "Pass_" .. passKey, "PASS: " .. spec.nameEn .. " (" .. tostring(spec.priceRobux) .. " R$)", UDim2.new(1, -8, 0, 34), UDim2.new(0, 0, 0, 0), Color3.fromRGB(180, 83, 9))
-		pb.MouseButton1Click:Connect(function()
-			remotes.monetizeRequest:FireServer("gamepass", passKey)
-		end)
-	end
-	for prodKey, prodSpec in pairs(MonetizationConfig.DEV_PRODUCTS) do
-		local db = mkBtn(listScroll, "Prod_" .. prodKey, prodSpec.nameEn .. " (" .. tostring(prodSpec.priceRobux) .. " R$)", UDim2.new(1, -8, 0, 34), UDim2.new(0, 0, 0, 0), Color3.fromRGB(14, 116, 144))
-		db.MouseButton1Click:Connect(function()
-			remotes.monetizeRequest:FireServer("product", prodKey)
-		end)
+		questRows[q.id] = r
 	end
 
+	local hdrUpg = mkHeader(shopList, nextOrder())
+	local upgRows: { [string]: Row } = {}
+	for _, u in ipairs(GameConfig.F2P_UPGRADES) do
+		local r = mkRow(shopList, nextOrder(), COL.amber)
+		local uid = u.id
+		r.button.Activated:Connect(function()
+			Effects.playClick()
+			remotes.shopAction:FireServer("upgrade", uid)
+		end)
+		upgRows[u.id] = r
+	end
+
+	local hdrSkins = mkHeader(shopList, nextOrder())
+	local skinRows: { [string]: Row } = {}
+	for _, s in ipairs(GameConfig.SKINS) do
+		local r = mkRow(shopList, nextOrder(), COL.teal)
+		local sid = s.id
+		r.button.Activated:Connect(function()
+			Effects.playClick()
+			remotes.shopAction:FireServer("skin", sid)
+		end)
+		local sw = Instance.new("Frame")
+		sw.Name = "Swatch"
+		sw.AnchorPoint = Vector2.new(0, 0.5)
+		sw.Position = UDim2.new(0, 8, 0.5, 0)
+		sw.Size = UDim2.fromOffset(18, 18)
+		sw.BackgroundColor3 = Color3.fromRGB(s.color[1], s.color[2], s.color[3])
+		sw.Parent = r.frame
+		corner(sw, 9)
+		r.label.Position = UDim2.new(0, 32, 0, 4)
+		r.label.Size = UDim2.new(0.62, -34, 1, -8)
+		skinRows[s.id] = r
+	end
+
+	local hdrStore = mkHeader(shopList, nextOrder())
+	local passRows: { [string]: Row } = {}
+	for _, key in ipairs(MonetizationConfig.PASS_ORDER) do
+		local r = mkRow(shopList, nextOrder(), COL.amber)
+		r.button.Activated:Connect(function()
+			Effects.playClick()
+			remotes.monetizeRequest:FireServer("gamepass", key)
+		end)
+		passRows[key] = r
+	end
+	local prodRows: { [string]: Row } = {}
+	for _, key in ipairs(MonetizationConfig.PRODUCT_ORDER) do
+		local r = mkRow(shopList, nextOrder(), COL.blue)
+		r.button.Activated:Connect(function()
+			Effects.playClick()
+			remotes.monetizeRequest:FireServer("product", key)
+		end)
+		prodRows[key] = r
+	end
+
+	local hdrBadges = mkHeader(shopList, nextOrder())
+	local achLabels: { [string]: TextLabel } = {}
+	for _, a in ipairs(GameConfig.ACHIEVEMENTS) do
+		local f = rowFrame(shopList, nextOrder(), 34)
+		local l = mkLabel(f, "Label", COL.muted, Enum.Font.GothamMedium, 14)
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.Position = UDim2.fromOffset(10, 3)
+		l.Size = UDim2.new(1, -20, 1, -6)
+		achLabels[a.id] = l
+	end
+
+	local codeFrame = rowFrame(shopList, nextOrder(), 52)
+	codeFrame.BackgroundTransparency = 1
 	local codeBox = Instance.new("TextBox")
-	codeBox.Size = UDim2.new(0.62, 0, 0, 32)
-	codeBox.Position = UDim2.new(0, 12, 1, -82)
-	codeBox.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
-	codeBox.TextColor3 = Color3.fromRGB(248, 250, 252)
-	codeBox.PlaceholderText = "TINYROOM13 / PAPERCLIP"
+	codeBox.Name = "CodeBox"
+	codeBox.Position = UDim2.fromOffset(0, 4)
+	codeBox.Size = UDim2.new(0.6, -6, 0, 44)
+	codeBox.BackgroundColor3 = COL.panel2
+	codeBox.TextColor3 = COL.white
+	codeBox.PlaceholderColor3 = COL.muted
+	codeBox.ClearTextOnFocus = false
 	codeBox.Text = ""
 	codeBox.Font = Enum.Font.Gotham
-	codeBox.TextSize = 13
-	codeBox.Parent = shop
-	corner(codeBox, 8)
-	local btnRedeem = mkBtn(shop, "RedeemBtn", Localization.t(lang, "btn_redeem"), UDim2.new(0.32, 0, 0, 32), UDim2.new(0.65, 0, 1, -82), Color3.fromRGB(22, 163, 74))
-	btnRedeem.MouseButton1Click:Connect(function()
-		if #codeBox.Text > 0 then
-			remotes.shopAction:FireServer("code", codeBox.Text)
+	codeBox.TextSize = 15
+	codeBox.Parent = codeFrame
+	corner(codeBox, 10)
+	local btnRedeem = mkBtn(codeFrame, "Redeem", COL.green, 14)
+	btnRedeem.Position = UDim2.new(0.6, 0, 0, 4)
+	btnRedeem.Size = UDim2.new(0.4, 0, 0, 44)
+	btnRedeem.Activated:Connect(function()
+		local code = string.sub(codeBox.Text, 1, 32)
+		if #code > 0 then
+			Effects.playClick()
+			remotes.shopAction:FireServer("code", code)
 			codeBox.Text = ""
 		end
 	end)
-	local btnDaily = mkBtn(shop, "DailyBtn", "DAILY LOGIN", UDim2.new(0.46, 0, 0, 32), UDim2.new(0, 12, 1, -42), Color3.fromRGB(37, 99, 235))
-	btnDaily.MouseButton1Click:Connect(function()
-		remotes.shopAction:FireServer("daily", "")
-	end)
-	local btnQuest = mkBtn(shop, "QuestBtn", "DAILY QUEST (0/2)", UDim2.new(0.46, 0, 0, 32), UDim2.new(0.51, 0, 1, -42), Color3.fromRGB(147, 51, 234))
-	btnQuest.MouseButton1Click:Connect(function()
-		remotes.shopAction:FireServer("quest", "")
-	end)
 
-	-- Help Modal song ngữ EN/VI
-	local helpModal = Instance.new("Frame")
-	helpModal.Name = "helpModal"
-	helpModal.AnchorPoint = Vector2.new(0.5, 0.5)
-	helpModal.Position = UDim2.new(0.5, 0, 0.5, 0)
-	helpModal.Size = UDim2.new(0.9, 0, 0, 210)
-	helpModal.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
-	helpModal.Visible = false
-	helpModal.Parent = gui
-	corner(helpModal, 14)
-	stroke(helpModal, Color3.fromRGB(250, 204, 21), 2)
-	local hmax = Instance.new("UISizeConstraint")
-	hmax.MaxSize = Vector2.new(430, 230)
-	hmax.Parent = helpModal
-
-	local helpText = Instance.new("TextLabel")
-	helpText.Size = UDim2.new(1, -24, 1, -54)
-	helpText.Position = UDim2.new(0, 12, 0, 12)
-	helpText.BackgroundTransparency = 1
-	helpText.TextColor3 = Color3.fromRGB(226, 232, 240)
-	helpText.Font = Enum.Font.Gotham
-	helpText.TextWrapped = true
-	helpText.TextSize = 13
-	helpText.TextYAlignment = Enum.TextYAlignment.Top
-	helpText.Text = Localization.t(lang, "help_body")
-	helpText.Parent = helpModal
-
-	local btnCloseHelp = mkBtn(helpModal, "CloseHelp", Localization.t(lang, "btn_close"), UDim2.new(0, 96, 0, 32), UDim2.new(0.5, -48, 1, -42), Color3.fromRGB(51, 65, 85))
-	btnCloseHelp.MouseButton1Click:Connect(function()
-		helpModal.Visible = false
-	end)
-
+	local mode: "none" | "shop" | "help" = "none"
 	local lastState: StatePayload? = nil
-	local function refreshShop(st: StatePayload)
-		shopHeader.Text = Localization.t(lang, "btn_shop")
-		closeShop.Text = Localization.t(lang, "btn_close")
-		btnRedeem.Text = Localization.t(lang, "btn_redeem")
-		if st.playerData.dailyQuestClaimed then
-			btnQuest.Text = if lang == "vi" then "NHIỆM VỤ (ĐÃ NHẬN)" else "QUEST (CLAIMED)"
-		else
-			btnQuest.Text = (if lang == "vi" then "NHIỆM VỤ (" else "DAILY QUEST (") .. tostring(st.playerData.dailyQuestProgress) .. "/" .. tostring(st.playerData.dailyQuestGoal) .. ")"
+	local narrowNow = false
+	local refreshState: (StatePayload) -> () = function(_st: StatePayload) end
+
+	local function refreshStatic()
+		btnLang.Text = string.upper(lang)
+		btnSfx.Text = if Effects.isSfxEnabled() then T("btn_sfx_on") else T("btn_sfx_off")
+		btnHelp.Text = "?"
+		btnShop.Text = T("btn_shop")
+		for _, a in ipairs(actions) do
+			a.btn.Text = T(a.key)
 		end
-		for uId, info in pairs(upgButtons) do
-			local lvl = st.playerData.upgrades[uId] or 0
-			local label = if lang == "vi" then info.nameVi else info.nameEn
-			if lvl >= info.maxLevel then
-				info.btn.Text = label .. " [MAX]"
-			else
-				info.btn.Text = label .. " Lv." .. tostring(lvl) .. "/" .. tostring(info.maxLevel) .. " · " .. tostring(info.baseCost + lvl * info.stepCost) .. " Xu"
-			end
+		btnClose.Text = T("btn_close")
+		modalTitle.Text = if mode == "help" then T("help_title") else T("btn_shop")
+		helpText.Text = T("help_body")
+		hdrDaily.Text = T("btn_daily")
+		hdrQuests.Text = T("sec_quests")
+		hdrUpg.Text = T("sec_upgrades")
+		hdrSkins.Text = T("sec_skins")
+		hdrStore.Text = T("sec_store")
+		hdrBadges.Text = T("sec_badges")
+		codeBox.PlaceholderText = T("code_placeholder")
+		btnRedeem.Text = T("btn_redeem")
+		noiseLbl.Text = T("hud_noise")
+		for key, r in pairs(passRows) do
+			local spec = MonetizationConfig.GAMEPASSES[key]
+			r.label.Text = T("tag_pass") .. ": " .. nameOf(lang, spec.nameEn, spec.nameVi)
+			r.button.Text = tostring(spec.priceRobux) .. " R$"
+		end
+		for key, r in pairs(prodRows) do
+			local spec = MonetizationConfig.DEV_PRODUCTS[key]
+			r.label.Text = nameOf(lang, spec.nameEn, spec.nameVi)
+			r.button.Text = tostring(spec.priceRobux) .. " R$"
 		end
 	end
 
-	btnShop.MouseButton1Click:Connect(function()
-		helpModal.Visible = false
-		shop.Visible = not shop.Visible
+	local function setEnabled(b: TextButton, on: boolean, color: Color3)
+		b.BackgroundColor3 = if on then color else COL.gray
+		b.AutoButtonColor = on
+	end
+
+	local function refreshShop(st: StatePayload)
+		local pd = st.playerData
+		dailyRow.label.Text = F("daily_streak", { pd.streak })
+		dailyRow.button.Text = if pd.dailyReady then T("btn_claim") else T("btn_daily_done")
+		setEnabled(dailyRow.button, pd.dailyReady, COL.blue)
+
+		for _, q in ipairs(pd.quests) do
+			local r = questRows[q.id]
+			if r then
+				local spec = nil :: GameConfig.QuestSpec?
+				for _, qs in ipairs(GameConfig.DAILY_QUESTS) do
+					if qs.id == q.id then
+						spec = qs
+					end
+				end
+				local nm = if spec then nameOf(lang, spec.nameEn, spec.nameVi) else q.id
+				r.label.Text = nm .. "  " .. tostring(math.min(q.progress, q.goal)) .. "/" .. tostring(q.goal) .. " · +" .. tostring(q.reward) .. " " .. T("tag_coins")
+				local done = q.progress >= q.goal
+				r.button.Text = if q.claimed then T("tag_done") elseif done then T("btn_claim") else T("tag_locked")
+				setEnabled(r.button, done and not q.claimed, COL.purple)
+			end
+		end
+
+		for _, u in ipairs(GameConfig.F2P_UPGRADES) do
+			local r = upgRows[u.id]
+			local lvl = pd.upgrades[u.id] or 0
+			r.label.Text = nameOf(lang, u.nameEn, u.nameVi) .. "  Lv." .. tostring(lvl) .. "/" .. tostring(u.maxLevel)
+			if lvl >= u.maxLevel then
+				r.button.Text = T("tag_max")
+				setEnabled(r.button, false, COL.amber)
+			else
+				local cost = u.baseCost + lvl * u.stepCost
+				r.button.Text = tostring(cost) .. " " .. T("tag_coins")
+				setEnabled(r.button, pd.coins >= cost, COL.amber)
+			end
+		end
+
+		for _, s in ipairs(GameConfig.SKINS) do
+			local r = skinRows[s.id]
+			r.label.Text = nameOf(lang, s.nameEn, s.nameVi)
+			local equipped = (s.kind == "rope" and pd.equippedRope == s.id) or (s.kind == "backpack" and pd.equippedBackpack == s.id)
+			if equipped then
+				r.button.Text = T("btn_equipped")
+				setEnabled(r.button, false, COL.teal)
+			elseif pd.ownedSkins[s.id] then
+				r.button.Text = T("btn_equip")
+				setEnabled(r.button, true, COL.teal)
+			else
+				r.button.Text = tostring(s.cost) .. " " .. T("tag_coins")
+				setEnabled(r.button, pd.coins >= s.cost or s.passKey ~= nil, COL.teal)
+			end
+		end
+
+		for _, a in ipairs(GameConfig.ACHIEVEMENTS) do
+			local l = achLabels[a.id]
+			local got = pd.achievements[a.id] == true
+			l.Text = (if got then "★ " else "☆ ") .. nameOf(lang, a.nameEn, a.nameVi) .. "  ·  " .. (if got then T("tag_done") else T("tag_locked"))
+			l.TextColor3 = if got then COL.gold else COL.muted
+		end
+	end
+
+	-- ===== Bố cục theo kích thước màn hình =====
+	local function relayout()
+		local size = gui.AbsoluteSize
+		if size.X < 10 or size.Y < 10 then
+			return
+		end
+		local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		local inset = GuiService:GetGuiInset()
+		local L = HudLayout.compute(size.X, size.Y, touch, inset.Y)
+		local wasNarrow = narrowNow
+		narrowNow = L.narrow
+		place(top, L.topBar)
+		place(lblStatus, L.statusRect)
+		place(lblCoins, L.coinsRect)
+		for i, b in ipairs(topBtns) do
+			place(b, L.topButtons[i])
+		end
+		place(noiseBg, L.noiseRect)
+		place(catLbl, L.catRect)
+		place(banner, L.banner)
+		place(toast, L.toast)
+		for i, a in ipairs(actions) do
+			place(a.btn, L.actions[i])
+		end
+		place(modal, L.modal)
+		local st = lastState
+		if st and wasNarrow ~= narrowNow then
+			refreshState(st)
+		end
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
+	UserInputService.LastInputTypeChanged:Connect(relayout)
+
+	local function openMode(m: "shop" | "help")
+		if mode == m then
+			mode = "none"
+		else
+			mode = m
+		end
+		modal.Visible = mode ~= "none"
+		shopList.Visible = mode == "shop"
+		helpList.Visible = mode == "help"
+		refreshStatic()
+		local st = lastState
+		if st and mode == "shop" then
+			refreshShop(st)
+		end
+	end
+
+	btnShop.Activated:Connect(function()
+		Effects.playClick()
+		openMode("shop")
 	end)
-	btnHelp.MouseButton1Click:Connect(function()
-		shop.Visible = false
-		helpModal.Visible = not helpModal.Visible
+	btnHelp.Activated:Connect(function()
+		Effects.playClick()
+		openMode("help")
 	end)
-	btnSfx.MouseButton1Click:Connect(function()
-		local nxt = not EffectsAndAudioController.isSfxEnabled()
-		EffectsAndAudioController.setSfxEnabled(nxt)
-		btnSfx.Text = if nxt then Localization.t(lang, "btn_sfx_on") else Localization.t(lang, "btn_sfx_off")
+	btnClose.Activated:Connect(function()
+		mode = "none"
+		modal.Visible = false
 	end)
-	btnLang.MouseButton1Click:Connect(function()
+	btnSfx.Activated:Connect(function()
+		Effects.setSfxEnabled(not Effects.isSfxEnabled())
+		Effects.playClick()
+		refreshStatic()
+	end)
+
+	-- ===== Cập nhật theo StateSync =====
+	local cdGrapple = 0
+	local cdBand = 0
+	local cdClock = os.clock()
+
+	refreshState = function(st: StatePayload)
+		local pd = st.playerData
+		local roomNm = T("hud_room_" .. st.room)
+		local cleanerSpec = GameConfig.ROOMS[st.room]
+		local cleanerNm = nameOf(lang, cleanerSpec.cleanerEn, cleanerSpec.cleanerVi)
+		local cleanerTxt = if st.vacuumActive
+			then F("hud_cleaner_on", { cleanerNm, st.phaseTimer })
+			else F("hud_cleaner_in", { cleanerNm, st.phaseTimer })
+		if narrowNow then
+			-- màn hẹp: bỏ tên phòng/tên máy cho chữ đủ to, đỏ khi máy đang bật
+			lblStatus.Text = F("hud_parts", { st.collectedCount, st.totalParts }) .. " · " .. tostring(st.phaseTimer) .. "s"
+			lblCoins.Text = tostring(pd.coins) .. " " .. T("tag_coins") .. " · " .. tostring(pd.hp) .. " HP"
+		else
+			lblStatus.Text = roomNm .. " · " .. F("hud_parts", { st.collectedCount, st.totalParts }) .. " · " .. cleanerTxt
+			lblCoins.Text = F("hud_coins_hp", { pd.coins, pd.hp })
+		end
+		lblStatus.TextColor3 = if st.vacuumActive then COL.red else COL.ink
+		banner.Text = if lang == "vi" then st.bannerVi else st.bannerEn
+
+		local ratio = math.clamp(pd.noise / 1.5, 0, 1)
+		noiseFill.Size = UDim2.fromScale(ratio, 1)
+		noiseFill.BackgroundColor3 = if ratio > 0.66 then COL.red elseif ratio > 0.33 then COL.amber else COL.green
+
+		local catTxt: string
+		if st.catState == "DISTRACTED" then
+			catTxt = F("cat_DISTRACTED", { math.ceil(st.catDistractedSec) })
+		elseif st.catState == "STALK" and st.catTargetUserId == plr.UserId then
+			catTxt = T("cat_STALK_you")
+		else
+			catTxt = T("cat_" .. st.catState)
+		end
+		if st.stoveHot then
+			catTxt ..= " · " .. T("stove_hot")
+		end
+		catLbl.Text = catTxt
+		local danger = st.catState == "STALK" or st.catState == "POUNCE"
+		catLbl.BackgroundColor3 = if danger then COL.red else COL.panel
+
+		cdGrapple = pd.grappleCooldown
+		cdBand = pd.bandCooldown
+		cdClock = os.clock()
+		if mode == "shop" then
+			refreshShop(st)
+		end
+	end
+
+	btnLang.Activated:Connect(function()
 		lang = if lang == "en" then "vi" else "en"
-		btnLang.Text = string.upper(lang)
-		btnShop.Text = Localization.t(lang, "btn_shop")
-		btnGrapple.Text = Localization.t(lang, "btn_grapple")
-		btnBand.Text = Localization.t(lang, "btn_band")
-		btnGrab.Text = Localization.t(lang, "btn_grab")
-		helpText.Text = Localization.t(lang, "help_body")
-		btnCloseHelp.Text = Localization.t(lang, "btn_close")
-		if lastState then
-			refreshShop(lastState)
+		Effects.playClick()
+		refreshStatic()
+		local st = lastState
+		if st then
+			refreshState(st)
+			refreshShop(st)
 		end
 		remotes.setLanguage:FireServer(lang)
 	end)
 
+	RunService.Heartbeat:Connect(function()
+		local el = os.clock() - cdClock
+		local g = math.max(0, cdGrapple - el)
+		local b = math.max(0, cdBand - el)
+		actions[1].cd.Visible = g > 0.05
+		actions[1].cd.Text = string.format("%.1f", g)
+		actions[2].cd.Visible = b > 0.05
+		actions[2].cd.Text = string.format("%.1f", b)
+	end)
+
 	remotes.stateSync.OnClientEvent:Connect(function(payload: unknown)
+		if type(payload) ~= "table" then
+			return
+		end
 		local st = payload :: StatePayload
 		lastState = st
-		local vacTxt = if st.vacuumActive then ("VACUUM " .. tostring(st.phaseTimer) .. "s!") else ("Vac " .. tostring(st.phaseTimer) .. "s")
-		lblStatus.Text = "PARTS " .. tostring(st.collectedCount) .. "/" .. tostring(st.totalParts) .. " · " .. vacTxt
-		lblCoins.Text = tostring(st.playerData.coins) .. " Xu | " .. tostring(st.playerData.hp) .. " HP"
-		banner.Text = if lang == "vi" then st.bannerVi else st.bannerEn
-		refreshShop(st)
+		refreshState(st)
 	end)
 
 	remotes.toastNotify.OnClientEvent:Connect(function(msg: unknown)
 		if type(msg) == "string" then
-			showToast(msg :: string)
+			showToast(msg :: string, COL.green)
 		end
 	end)
+
+	remotes.fxCue.OnClientEvent:Connect(function(raw: unknown)
+		if type(raw) ~= "table" then
+			return
+		end
+		local cue = raw :: FxCue
+		local text = if lang == "vi" then cue.textVi else cue.textEn
+		if cue.kind == "shake" then
+			Effects.shake(cue.strength, 0.45)
+		elseif cue.kind == "flash" then
+			Effects.flash(Color3.new(1, 1, 1), cue.strength)
+		elseif cue.kind == "pounce_warn" then
+			Effects.flash(COL.red, 0.35)
+			Effects.shake(0.25, 0.3)
+			Effects.playTone(0.6, 0.4)
+			if text ~= "" then
+				showToast(text, COL.red)
+			end
+		elseif cue.kind == "room" then
+			Effects.flash(Color3.new(1, 1, 1), 0.6)
+			Effects.playJingle({ 1.0, 1.25, 1.5, 2.0 })
+			if text ~= "" then
+				showBigTitle(text)
+			end
+		elseif cue.kind == "achievement" then
+			Effects.playJingle({ 1.5, 1.9 })
+			if text ~= "" then
+				showToast(text, COL.amber)
+			end
+		end
+	end)
+
+	-- Phím tắt PC + tay cầm (A = nhảy mặc định nên dùng X / Y / R1)
+	UserInputService.InputBegan:Connect(function(inp: InputObject, gp: boolean)
+		if gp then
+			return
+		end
+		local k = inp.KeyCode
+		if k == Enum.KeyCode.E or k == Enum.KeyCode.ButtonX then
+			fireGrapple()
+		elseif k == Enum.KeyCode.F or k == Enum.KeyCode.ButtonY then
+			fireBand()
+		elseif k == Enum.KeyCode.R or k == Enum.KeyCode.ButtonR1 then
+			fireGrab()
+		elseif k == Enum.KeyCode.ButtonSelect then
+			openMode("shop")
+		end
+	end)
+
+	refreshStatic()
+	relayout()
+	shopList.Visible = false
+	helpList.Visible = false
 end
 
 return HudController

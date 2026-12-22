@@ -12,6 +12,7 @@ local RemoteNames = {
 	SET_LANGUAGE = "SetLanguage",
 	STATE_SYNC = "StateSync",
 	TOAST_NOTIFY = "ToastNotify",
+	FX_CUE = "FxCue",
 }
 
 return RemoteNames

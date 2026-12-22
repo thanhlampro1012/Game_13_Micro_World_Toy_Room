@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemoteNames = require(Shared:WaitForChild("RemoteNames"))
 
 local DataProfileService = require(script:WaitForChild("DataProfileService"))
@@ -38,21 +39,34 @@ local monR = mkR(RemoteNames.MONETIZE_REQUEST)
 local langR = mkR(RemoteNames.SET_LANGUAGE)
 local syncR = mkR(RemoteNames.STATE_SYNC)
 local toastR = mkR(RemoteNames.TOAST_NOTIFY)
+local fxR = mkR(RemoteNames.FX_CUE)
 
 local mapFolder = MapBuilder.ensureMapBuilt()
 DataProfileService.init()
+DataProfileService.startAutosave(60)
+
+local notify = ToyRoomSurvivalService.notify
+
 MonetizationService.init({
 	grantCoins = function(plr: Player, amt: number)
-		DataProfileService.addCoins(plr, amt, false)
+		DataProfileService.addCoins(plr, amt, 1)
+		ToyRoomSurvivalService.refresh(plr)
 	end,
-	distractCat = function()
-		ToyRoomSurvivalService.distractCat(4)
+	distractCat = function(_plr: Player)
+		ToyRoomSurvivalService.distractCat(4, nil)
 	end,
-	notify = function(plr: Player, msg: string)
-		toastR:FireClient(plr, msg)
+	notify = notify,
+	hasPurchase = DataProfileService.hasPurchase,
+	recordPurchase = DataProfileService.recordPurchase,
+	onPassUnlocked = function(plr: Player, passKey: string)
+		if passKey == "golden_clip" then
+			DataProfileService.grantSkin(plr, "golden_clip")
+		end
+		ToyRoomSurvivalService.refresh(plr)
 	end,
+	langOf = ToyRoomSurvivalService.langOf,
 })
-ToyRoomSurvivalService.init(mapFolder, { stateSync = syncR, toastNotify = toastR })
+ToyRoomSurvivalService.init(mapFolder, { stateSync = syncR, toastNotify = toastR, fxCue = fxR })
 
 local playerConns: { [number]: { RBXScriptConnection } } = {}
 
@@ -70,19 +84,22 @@ local function onJoin(plr: Player)
 	clearConns(plr.UserId)
 	local conns: { RBXScriptConnection } = {}
 	playerConns[plr.UserId] = conns
-	table.insert(conns, plr.CharacterAdded:Connect(function()
-		task.wait(0.15)
-		if plr.Parent ~= nil then
-			ToyRoomSurvivalService.onCharacterAdded(plr)
-		end
-	end))
+	table.insert(
+		conns,
+		plr.CharacterAdded:Connect(function()
+			task.wait(0.15)
+			if plr.Parent ~= nil then
+				ToyRoomSurvivalService.onCharacterAdded(plr)
+			end
+		end)
+	)
 	DataProfileService.loadPlayer(plr)
 	MonetizationService.preloadPlayerPasses(plr)
 	ToyRoomSurvivalService.onPlayerAdded(plr)
 end
 
 for _, p in ipairs(Players:GetPlayers()) do
-	onJoin(p)
+	task.spawn(onJoin, p)
 end
 Players.PlayerAdded:Connect(onJoin)
 Players.PlayerRemoving:Connect(function(plr: Player)
@@ -94,25 +111,31 @@ Players.PlayerRemoving:Connect(function(plr: Player)
 end)
 
 grappleR.OnServerEvent:Connect(function(plr: Player)
-	if not SecurityGuard.checkRateLimit(plr, "grapple", 0.3, 4) then
-		return
+	if SecurityGuard.checkRateLimit(plr, "grapple", 0.3, 4) then
+		ToyRoomSurvivalService.handleGrapple(plr)
 	end
-	ToyRoomSurvivalService.handleGrapple(plr)
 end)
 
 bandR.OnServerEvent:Connect(function(plr: Player)
-	if not SecurityGuard.checkRateLimit(plr, "band", 0.3, 3) then
-		return
+	if SecurityGuard.checkRateLimit(plr, "band", 0.3, 3) then
+		ToyRoomSurvivalService.handleFireRubberband(plr)
 	end
-	ToyRoomSurvivalService.handleFireRubberband(plr)
 end)
 
 collectR.OnServerEvent:Connect(function(plr: Player)
-	if not SecurityGuard.checkRateLimit(plr, "collect", 0.25, 5) then
-		return
+	if SecurityGuard.checkRateLimit(plr, "collect", 0.25, 5) then
+		ToyRoomSurvivalService.handleCollectOrBuild(plr)
 	end
-	ToyRoomSurvivalService.handleCollectOrBuild(plr)
 end)
+
+local function skinById(id: string): GameConfig.SkinSpec?
+	for _, s in ipairs(GameConfig.SKINS) do
+		if s.id == id then
+			return s
+		end
+	end
+	return nil
+end
 
 shopR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown, argRaw: unknown)
 	if not SecurityGuard.checkRateLimit(plr, "shop", 0.25, 5) then
@@ -122,18 +145,27 @@ shopR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown, argRaw: unkno
 		return
 	end
 	local act = actRaw :: string
-	if act == "upgrade" and SecurityGuard.isSafeShortString(argRaw, 32) then
-		local _ok, msg = DataProfileService.buyUpgrade(plr, argRaw :: string)
-		toastR:FireClient(plr, msg)
+	local arg = if SecurityGuard.isSafeShortString(argRaw, 32) then argRaw :: string else ""
+	local res: DataProfileService.ActionResult? = nil
+	if act == "upgrade" and arg ~= "" then
+		res = DataProfileService.buyUpgrade(plr, arg)
 	elseif act == "daily" then
-		local ok, rew = DataProfileService.claimDaily(plr)
-		toastR:FireClient(plr, if ok then ("Daily: +" .. tostring(rew) .. " Coins") else "Already claimed.")
-	elseif act == "quest" then
-		local ok, rew = DataProfileService.claimQuest(plr)
-		toastR:FireClient(plr, if ok then ("Quest: +" .. tostring(rew) .. " Coins") else "Quest incomplete.")
-	elseif act == "code" and SecurityGuard.isSafeShortString(argRaw, 24) then
-		local ok, rew = DataProfileService.redeemCode(plr, argRaw :: string)
-		toastR:FireClient(plr, if ok then ("Code: +" .. tostring(rew) .. " Coins") else "Invalid/used code.")
+		res = DataProfileService.claimDaily(plr)
+	elseif act == "quest" and arg ~= "" then
+		res = DataProfileService.claimQuest(plr, arg)
+	elseif act == "code" and arg ~= "" then
+		res = DataProfileService.redeemCode(plr, arg)
+	elseif act == "skin" and arg ~= "" then
+		local spec = skinById(arg)
+		local hasPass = spec ~= nil and spec.passKey ~= nil and MonetizationService.hasGamepass(plr, spec.passKey :: string)
+		res = DataProfileService.buyOrEquipSkin(plr, arg, hasPass)
+		if res and res.ok then
+			ToyRoomSurvivalService.applyBackpack(plr)
+		end
+	end
+	if res then
+		notify(plr, res.key, res.args)
+		ToyRoomSurvivalService.refresh(plr)
 	end
 end)
 
@@ -156,7 +188,7 @@ langR.OnServerEvent:Connect(function(plr: Player, langRaw: unknown)
 end)
 
 RunService.Heartbeat:Connect(function(dt: number)
-	ToyRoomSurvivalService.heartbeat(dt)
+	ToyRoomSurvivalService.heartbeat(math.min(dt, 0.1))
 end)
 
 game:BindToClose(function()

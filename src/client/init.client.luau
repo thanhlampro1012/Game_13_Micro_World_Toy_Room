@@ -21,4 +21,5 @@ HudController.init({
 	setLanguage = wr(RemoteNames.SET_LANGUAGE),
 	stateSync = wr(RemoteNames.STATE_SYNC),
 	toastNotify = wr(RemoteNames.TOAST_NOTIFY),
+	fxCue = wr(RemoteNames.FX_CUE),
 })

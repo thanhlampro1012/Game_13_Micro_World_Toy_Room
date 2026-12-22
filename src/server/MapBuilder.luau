@@ -1,6 +1,8 @@
 --!strict
 -- src/server/MapBuilder.luau
--- Dựng Phòng Ngủ Khổng Lồ tươi sáng: Thảm, Bàn học gỗ, Chồng Sách, Bàn Phím, Đảo Giường Gối, Mèo Boss, Máy Hút Bụi, Máy Phóng To
+-- Dựng Phòng Ngủ + Nhà Bếp Khổng Lồ từ MapLayout (tự sinh từ tools/map_data.py) rồi gắn hiệu ứng:
+-- móc kẹp có Attachment cho dây Beam, lốc bụi hút vào trong quanh robot (Pha 2.2), đèn linh kiện, âm thanh phím đàn,
+-- ánh sáng điện ảnh (Atmosphere/Bloom/SunRays). Mở .rbxlx thì map đã có sẵn → chỉ gắn hiệu ứng.
 
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,98 +10,297 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local MapLayout = require(Shared:WaitForChild("MapLayout"))
+
+type Entry = MapLayout.Entry
 
 local MapBuilder = {}
 
-local function mk(parent: Instance, name: string, size: Vector3, pos: Vector3, col: Color3, mat: Enum.Material, collide: boolean?, transp: number?): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.Position = pos
-	p.Color = col
-	p.Material = mat
-	p.Anchored = true
-	p.CanCollide = if collide == nil then true else collide
-	p.Transparency = transp or 0
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Parent = parent
-	return p
+local MATERIALS: { [string]: Enum.Material } = {
+	Plastic = Enum.Material.Plastic,
+	SmoothPlastic = Enum.Material.SmoothPlastic,
+	Neon = Enum.Material.Neon,
+	Wood = Enum.Material.Wood,
+	WoodPlanks = Enum.Material.WoodPlanks,
+	Marble = Enum.Material.Marble,
+	Slate = Enum.Material.Slate,
+	Concrete = Enum.Material.Concrete,
+	Granite = Enum.Material.Granite,
+	Brick = Enum.Material.Brick,
+	Foil = Enum.Material.Foil,
+	DiamondPlate = Enum.Material.DiamondPlate,
+	Metal = Enum.Material.Metal,
+	Fabric = Enum.Material.Fabric,
+	Ice = Enum.Material.Ice,
+	Glass = Enum.Material.Glass,
+	Cardboard = Enum.Material.Cardboard,
+	Carpet = Enum.Material.Carpet,
+	CeramicTiles = Enum.Material.CeramicTiles,
+	Leather = Enum.Material.Leather,
+	Plaster = Enum.Material.Plaster,
+	Rubber = Enum.Material.Rubber,
+}
+
+local SHAPES: { [string]: Enum.PartType } = {
+	Ball = Enum.PartType.Ball,
+	Block = Enum.PartType.Block,
+	Cylinder = Enum.PartType.Cylinder,
+}
+
+local function groupFor(root: Instance, path: string): Instance
+	if path == "" then
+		return root
+	end
+	local cur: Instance = root
+	for seg in string.gmatch(path, "[^/]+") do
+		local isModel = string.sub(seg, 1, 1) == "@"
+		local name = if isModel then string.sub(seg, 2) else seg
+		local nextInst = cur:FindFirstChild(name)
+		if not nextInst then
+			local created: Instance = if isModel then Instance.new("Model") else Instance.new("Folder")
+			created.Name = name
+			created.Parent = cur
+			nextInst = created
+		end
+		cur = nextInst :: Instance
+	end
+	return cur
+end
+
+local function buildEntries(root: Instance, entries: { Entry })
+	for _, e in ipairs(entries) do
+		local parent = groupFor(root, e.g)
+		local part: Part = if e.c == "SpawnLocation" then Instance.new("SpawnLocation") else Instance.new("Part")
+		part.Name = e.n
+		part.Anchored = true
+		part.CanCollide = e.cc
+		part.CanTouch = e.cc
+		part.CanQuery = e.cc or string.sub(e.n, 1, 5) == "Zone_"
+		part.Transparency = e.t
+		part.Material = MATERIALS[e.m] or Enum.Material.SmoothPlastic
+		part.Shape = SHAPES[e.sh] or Enum.PartType.Block
+		part.Color = Color3.fromRGB(e.col[1], e.col[2], e.col[3])
+		part.Size = Vector3.new(e.s[1], e.s[2], e.s[3])
+		part.CFrame = CFrame.new(e.p[1], e.p[2], e.p[3]) * CFrame.Angles(math.rad(e.r[1]), math.rad(e.r[2]), math.rad(e.r[3]))
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		if part:IsA("SpawnLocation") then
+			part.Neutral = true
+			part.Enabled = true
+		end
+		part.Parent = parent
+		if e.pr and parent:IsA("Model") then
+			parent.PrimaryPart = part
+		end
+	end
+end
+
+local function addLight(part: BasePart, color: Color3, range: number, brightness: number): PointLight
+	local existing = part:FindFirstChildOfClass("PointLight")
+	if existing then
+		return existing
+	end
+	local l = Instance.new("PointLight")
+	l.Color = color
+	l.Range = range
+	l.Brightness = brightness
+	l.Shadows = false
+	l.Parent = part
+	return l
+end
+
+local function addDustVortex(bot: BasePart)
+	if bot:FindFirstChild("DustVortex") then
+		return
+	end
+	local att = Instance.new("Attachment")
+	att.Name = "VortexAttachment"
+	att.Parent = bot
+	local pe = Instance.new("ParticleEmitter")
+	pe.Name = "DustVortex"
+	pe.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	pe.Shape = Enum.ParticleEmitterShape.Cylinder
+	pe.ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward
+	pe.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	pe.Color = ColorSequence.new(Color3.fromRGB(214, 211, 209), Color3.fromRGB(148, 163, 184))
+	pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(0.4, 0.45), NumberSequenceKeypoint.new(1, 1) })
+	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.6), NumberSequenceKeypoint.new(1, 0.4) })
+	pe.Lifetime = NumberRange.new(0.8, 1.4)
+	pe.Speed = NumberRange.new(10, 18)
+	pe.RotSpeed = NumberRange.new(-240, 240)
+	pe.Rotation = NumberRange.new(0, 360)
+	pe.Rate = 3
+	pe.LightEmission = 0.1
+	pe.Parent = att
+	-- khối "lõi lốc" vô hình được xoay dần ở server khi máy bật
+	local core = Instance.new("ParticleEmitter")
+	core.Name = "DustSparks"
+	core.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	core.Shape = Enum.ParticleEmitterShape.Disc
+	core.ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward
+	core.Color = ColorSequence.new(Color3.fromRGB(250, 250, 249))
+	core.Size = NumberSequence.new(0.35)
+	core.Lifetime = NumberRange.new(0.5, 0.8)
+	core.Speed = NumberRange.new(14, 22)
+	core.Rate = 0
+	core.Parent = att
+end
+
+local function setupLighting()
+	Lighting.ClockTime = 11.5
+	Lighting.Brightness = 2.6
+	Lighting.Ambient = Color3.fromRGB(158, 163, 178)
+	Lighting.OutdoorAmbient = Color3.fromRGB(200, 210, 225)
+	Lighting.EnvironmentDiffuseScale = 1
+	Lighting.EnvironmentSpecularScale = 1
+	if not Lighting:FindFirstChildOfClass("Atmosphere") then
+		local a = Instance.new("Atmosphere")
+		a.Density = 0.22
+		a.Haze = 0.6
+		a.Color = Color3.fromRGB(254, 243, 199)
+		a.Decay = Color3.fromRGB(253, 230, 138)
+		a.Glare = 0.15
+		a.Parent = Lighting
+	end
+	if not Lighting:FindFirstChildOfClass("BloomEffect") then
+		local b = Instance.new("BloomEffect")
+		b.Intensity = 0.55
+		b.Size = 28
+		b.Threshold = 1.6
+		b.Parent = Lighting
+	end
+	if not Lighting:FindFirstChildOfClass("ColorCorrectionEffect") then
+		local c = Instance.new("ColorCorrectionEffect")
+		c.Saturation = 0.12
+		c.Contrast = 0.06
+		c.TintColor = Color3.fromRGB(255, 250, 240)
+		c.Parent = Lighting
+	end
+	if not Lighting:FindFirstChildOfClass("SunRaysEffect") then
+		local s = Instance.new("SunRaysEffect")
+		s.Intensity = 0.06
+		s.Spread = 0.6
+		s.Parent = Lighting
+	end
+end
+
+-- Gắn hiệu ứng (gọi được nhiều lần, không nhân đôi)
+function MapBuilder.decorate(folder: Folder)
+	for _, d in ipairs(folder:GetDescendants()) do
+		if d:IsA("BasePart") then
+			local n = d.Name
+			if string.sub(n, 1, 16) == "PaperclipAnchor_" then
+				if not d:FindFirstChild("HookAttachment") then
+					local att = Instance.new("Attachment")
+					att.Name = "HookAttachment"
+					att.Parent = d
+				end
+				addLight(d, Color3.fromRGB(253, 224, 71), 10, 1.2)
+			elseif string.sub(n, 1, 5) == "Part_" then
+				addLight(d, d.Color, 14, 2.2)
+				if not d:FindFirstChild("Sparkle") then
+					local pe = Instance.new("ParticleEmitter")
+					pe.Name = "Sparkle"
+					pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+					pe.Color = ColorSequence.new(d.Color)
+					pe.Size = NumberSequence.new(0.5)
+					pe.Lifetime = NumberRange.new(0.6, 1.1)
+					pe.Speed = NumberRange.new(1, 3)
+					pe.Rate = 6
+					pe.LightEmission = 0.8
+					pe.Parent = d
+				end
+			elseif string.sub(n, 1, 4) == "Key_" then
+				if not d:FindFirstChild("KeyClick") then
+					local s = Instance.new("Sound")
+					s.Name = "KeyClick"
+					s.SoundId = "rbxasset://sounds/clickfast.wav"
+					s.Volume = 0.7
+					s.RollOffMaxDistance = 140
+					s.Parent = d
+				end
+			elseif string.sub(n, 1, 12) == "StoveBurner_" then
+				local l = addLight(d, Color3.fromRGB(248, 113, 113), 12, 3)
+				l.Enabled = false
+			elseif n == "EnlargerMachine" or n == "EnlargerMachine_K" then
+				addLight(d, d.Color, 18, 2.5)
+				if not d:FindFirstChild("EnlargeBurst") then
+					local pe = Instance.new("ParticleEmitter")
+					pe.Name = "EnlargeBurst"
+					pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+					pe.Color = ColorSequence.new(Color3.fromRGB(224, 242, 254), d.Color)
+					pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.2), NumberSequenceKeypoint.new(1, 0) })
+					pe.Lifetime = NumberRange.new(0.8, 1.6)
+					pe.Speed = NumberRange.new(10, 26)
+					pe.SpreadAngle = Vector2.new(180, 180)
+					pe.Rate = 0
+					pe.LightEmission = 1
+					pe.Parent = d
+				end
+			elseif n == "MonitorGlow" then
+				if not d:FindFirstChildOfClass("SurfaceLight") then
+					local sl = Instance.new("SurfaceLight")
+					sl.Face = Enum.NormalId.Back
+					sl.Color = Color3.fromRGB(125, 211, 252)
+					sl.Range = 18
+					sl.Brightness = 1.2
+					sl.Parent = d
+				end
+			elseif n == "DeskLampHead" then
+				if not d:FindFirstChildOfClass("SpotLight") then
+					local sp = Instance.new("SpotLight")
+					sp.Face = Enum.NormalId.Bottom
+					sp.Color = Color3.fromRGB(254, 243, 199)
+					sp.Range = 30
+					sp.Angle = 70
+					sp.Brightness = 2
+					sp.Parent = d
+				end
+			elseif n == "SkySun" then
+				addLight(d, Color3.fromRGB(254, 240, 138), 40, 1.5)
+			end
+		end
+	end
+	for _, botName in ipairs({ "VacuumBot", "MopBot" }) do
+		local m = folder:FindFirstChild(botName, true)
+		local bot = if m then m:FindFirstChild(botName) else nil
+		if bot and bot:IsA("BasePart") then
+			addDustVortex(bot)
+		end
+	end
+	local cat = folder:FindFirstChild("CatBoss")
+	if cat and cat:IsA("Model") then
+		for _, eye in ipairs({ "CatBossEyeL", "CatBossEyeR" }) do
+			local e = cat:FindFirstChild(eye)
+			if e and e:IsA("BasePart") then
+				addLight(e, e.Color, 8, 1)
+			end
+		end
+		local body = cat:FindFirstChild("CatBossBody")
+		if body and not body:FindFirstChild("Meow") then
+			local s = Instance.new("Sound")
+			s.Name = "Meow"
+			s.SoundId = "rbxasset://sounds/uuhhh.mp3"
+			s.PlaybackSpeed = 1.7
+			s.Volume = 0.8
+			s.RollOffMaxDistance = 200
+			s.Parent = body
+		end
+	end
+	setupLighting()
 end
 
 function MapBuilder.ensureMapBuilt(): Folder
 	local existing = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
 	if existing and existing:IsA("Folder") then
+		MapBuilder.decorate(existing)
 		return existing
 	end
-
 	local folder = Instance.new("Folder")
 	folder.Name = GameConfig.MAP_FOLDER_NAME
+	buildEntries(folder, MapLayout)
 	folder.Parent = Workspace
-
-	-- Thảm phòng ngủ sáng ấm áp
-	mk(folder, "BedroomRug", Vector3.new(120, 1, 120), Vector3.new(0, -0.5, 0), Color3.fromRGB(254, 243, 199), Enum.Material.Fabric)
-	mk(folder, "WallNorth", Vector3.new(120, 62, 2), Vector3.new(0, 31, -60), Color3.fromRGB(186, 230, 253), Enum.Material.SmoothPlastic)
-	mk(folder, "WallSouth", Vector3.new(120, 62, 2), Vector3.new(0, 31, 60), Color3.fromRGB(254, 226, 226), Enum.Material.SmoothPlastic)
-	mk(folder, "WallWest", Vector3.new(2, 62, 120), Vector3.new(-60, 31, 0), Color3.fromRGB(254, 249, 195), Enum.Material.SmoothPlastic)
-	mk(folder, "WallEast", Vector3.new(2, 62, 120), Vector3.new(60, 31, 0), Color3.fromRGB(220, 252, 231), Enum.Material.SmoothPlastic)
-
-	-- Bàn học gỗ khổng lồ (mặt bàn tại Y=26) + 4 chân bàn
-	mk(folder, "GiantDeskTop", Vector3.new(88, 3, 44), Vector3.new(0, 24.5, -24), Color3.fromRGB(180, 118, 66), Enum.Material.WoodPlanks)
-	mk(folder, "DeskLegFL", Vector3.new(5, 24, 5), Vector3.new(-38, 12, -8), Color3.fromRGB(140, 88, 46), Enum.Material.Wood)
-	mk(folder, "DeskLegFR", Vector3.new(5, 24, 5), Vector3.new(38, 12, -8), Color3.fromRGB(140, 88, 46), Enum.Material.Wood)
-	mk(folder, "DeskLegBL", Vector3.new(5, 24, 5), Vector3.new(-38, 12, -40), Color3.fromRGB(140, 88, 46), Enum.Material.Wood)
-	mk(folder, "DeskLegBR", Vector3.new(5, 24, 5), Vector3.new(38, 12, -40), Color3.fromRGB(140, 88, 46), Enum.Material.Wood)
-
-	-- Bàn phím cơ khổng lồ & Cốc cà phê trên mặt bàn
-	mk(folder, "GiantKeyboard", Vector3.new(28, 2.2, 10), Vector3.new(-10, 27.1, -18), Color3.fromRGB(30, 41, 59), Enum.Material.Plastic)
-	mk(folder, "GiantCoffeeMug", Vector3.new(10, 11, 10), Vector3.new(28, 31.5, -16), Color3.fromRGB(248, 250, 252), Enum.Material.SmoothPlastic)
-
-	-- Cầu thang Chồng Sách dẫn lên bàn
-	mk(folder, "BookStep_1", Vector3.new(16, 4, 12), Vector3.new(-18, 2, 14), Color3.fromRGB(239, 68, 68), Enum.Material.SmoothPlastic)
-	mk(folder, "BookStep_2", Vector3.new(15, 4, 12), Vector3.new(-18, 6, 8), Color3.fromRGB(59, 130, 246), Enum.Material.SmoothPlastic)
-	mk(folder, "BookStep_3", Vector3.new(14, 4, 12), Vector3.new(-18, 10, 2), Color3.fromRGB(34, 197, 94), Enum.Material.SmoothPlastic)
-	mk(folder, "BookStep_4", Vector3.new(14, 4, 12), Vector3.new(-18, 14, -4), Color3.fromRGB(245, 158, 11), Enum.Material.SmoothPlastic)
-	mk(folder, "BookStep_5", Vector3.new(14, 6, 12), Vector3.new(-18, 19, -8), Color3.fromRGB(168, 85, 247), Enum.Material.SmoothPlastic)
-
-	-- Đảo Giường Gối bên phải
-	mk(folder, "GiantBedPillow", Vector3.new(26, 10, 24), Vector3.new(36, 5, 16), Color3.fromRGB(147, 197, 253), Enum.Material.Fabric)
-
-	-- Bậu Cửa Sổ & Bệ Máy Phóng To thoát hiểm (Y=42)
-	mk(folder, "WindowSill", Vector3.new(44, 3, 14), Vector3.new(0, 40.5, -52), Color3.fromRGB(226, 232, 240), Enum.Material.Marble)
-	mk(folder, "EnlargerMachine", Vector3.new(10, 6, 8), GameConfig.ENLARGER_POS, Color3.fromRGB(56, 189, 248), Enum.Material.Neon, false, 0.2)
-
-	-- 6 Móc Neo Kẹp Giấy phát sáng vàng
-	for aIdx, aPos in ipairs(GameConfig.HOOK_ANCHORS) do
-		local anchor = mk(folder, "PaperclipAnchor_" .. tostring(aIdx), Vector3.new(2.8, 2.8, 2.8), aPos, Color3.fromRGB(250, 204, 21), Enum.Material.Neon, false)
-		anchor.Shape = Enum.PartType.Ball
-	end
-
-	-- 4 Linh kiện cần gom
-	for _, spec in ipairs(GameConfig.PARTS) do
-		local pPart = mk(folder, "Part_" .. spec.id, Vector3.new(3.5, 3.5, 3.5), spec.pos, Color3.fromRGB(spec.color[1], spec.color[2], spec.color[3]), Enum.Material.Neon, false)
-		pPart.Shape = Enum.PartType.Ball
-	end
-
-	-- Boss Mèo Khổng Lồ AI & Máy Hút Bụi lốc xoáy
-	mk(folder, "CatBossBody", Vector3.new(12, 10, 18), Vector3.new(22, 5, 42), Color3.fromRGB(249, 115, 22), Enum.Material.Fabric, false)
-	mk(folder, "CatBossHead", Vector3.new(9, 8, 8), Vector3.new(22, 9, 32), Color3.fromRGB(251, 146, 60), Enum.Material.Fabric, false)
-	mk(folder, "VacuumBot", Vector3.new(11, 4, 11), Vector3.new(-28, 2, 34), Color3.fromRGB(71, 85, 105), Enum.Material.Metal, false)
-	mk(folder, "VacuumWarningRing", Vector3.new(18, 0.4, 18), Vector3.new(-28, 0.25, 34), Color3.fromRGB(239, 68, 68), Enum.Material.Neon, false, 0.6)
-
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = "ToyRoomSpawn"
-	spawn.Size = Vector3.new(8, 1, 8)
-	spawn.Position = Vector3.new(0, 0.5, 32)
-	spawn.Anchored = true
-	spawn.Neutral = true
-	spawn.Color = Color3.fromRGB(34, 197, 94)
-	spawn.Parent = folder
-
-	Lighting.ClockTime = 11.5
-	Lighting.Brightness = 2.8
-	Lighting.Ambient = Color3.fromRGB(175, 180, 195)
-	Lighting.OutdoorAmbient = Color3.fromRGB(210, 220, 235)
+	MapBuilder.decorate(folder)
 	return folder
 end
 

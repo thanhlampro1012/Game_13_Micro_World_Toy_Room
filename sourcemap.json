@@ -35,10 +35,24 @@
               ]
             },
             {
+              "name": "MapLayout",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/shared/MapLayout.luau"
+              ]
+            },
+            {
               "name": "MonetizationConfig",
               "className": "ModuleScript",
               "filePaths": [
                 "src/shared/MonetizationConfig.luau"
+              ]
+            },
+            {
+              "name": "Progression",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/shared/Progression.luau"
               ]
             },
             {
@@ -65,10 +79,24 @@
           ],
           "children": [
             {
+              "name": "CatBrain",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/CatBrain.luau"
+              ]
+            },
+            {
               "name": "DataProfileService",
               "className": "ModuleScript",
               "filePaths": [
                 "src/server/DataProfileService.luau"
+              ]
+            },
+            {
+              "name": "GrappleMath",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/GrappleMath.luau"
               ]
             },
             {
@@ -83,6 +111,13 @@
               "className": "ModuleScript",
               "filePaths": [
                 "src/server/MonetizationService.luau"
+              ]
+            },
+            {
+              "name": "MovementValidator",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/MovementValidator.luau"
               ]
             },
             {
@@ -131,6 +166,13 @@
                   "className": "ModuleScript",
                   "filePaths": [
                     "src/client/HudController.luau"
+                  ]
+                },
+                {
+                  "name": "HudLayout",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/HudLayout.luau"
                   ]
                 }
               ]

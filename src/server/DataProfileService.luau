@@ -1,48 +1,187 @@
 --!strict
 -- src/server/DataProfileService.luau
--- Lưu trữ DataStoreService:UpdateAsync (fallback RAM trong Studio)
+-- Hồ sơ người chơi v2: DataStoreService:UpdateAsync, KHÔNG ghi đè khi tải thất bại (chống mất dữ liệu),
+-- chỉ số trọn đời + chỉ số trong ngày (nhiệm vụ), skin, thành tựu + BadgeService, lịch sử giao dịch Robux (chống cộng đôi).
 
+local BadgeService = game:GetService("BadgeService")
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local GameTypes = require(Shared:WaitForChild("GameTypes"))
+local Progression = require(Shared:WaitForChild("Progression"))
+
+type QuestState = GameTypes.QuestState
 
 export type StoredProfile = {
+	v: number,
 	coins: number,
-	escapes: number,
 	streak: number,
 	lastDailyDay: number,
-	dailyQuestDay: number,
-	dailyQuestProgress: number,
-	dailyQuestClaimed: boolean,
 	upgrades: { [string]: number },
 	redeemedCodes: { [string]: boolean },
+	stats: { [string]: number },
+	day: number,
+	dayStats: { [string]: number },
+	questsClaimed: { [string]: boolean },
+	ownedSkins: { [string]: boolean },
+	equippedRope: string,
+	equippedBackpack: string,
+	achievements: { [string]: boolean },
+	purchases: { string },
+}
+
+export type ActionResult = {
+	ok: boolean,
+	key: string,
+	args: { string | number },
 }
 
 local DataProfileService = {}
 local DS_NAME = "MicroWorldToyRoom_LIVE_v1"
+local STAT_KEYS = { "escapes", "kitchenEscapes", "keyPresses", "distractions", "goldButtons", "rulerRides" }
+local MAX_PURCHASE_LOG = 60
+
 local profiles: { [number]: StoredProfile } = {}
 local dirty: { [number]: boolean } = {}
+local loadOk: { [number]: boolean } = {}
 local store: DataStore? = nil
-
-local function defaultProf(): StoredProfile
-	return {
-		coins = GameConfig.STARTING_COINS,
-		escapes = 0,
-		streak = 0,
-		lastDailyDay = 0,
-		dailyQuestDay = 0,
-		dailyQuestProgress = 0,
-		dailyQuestClaimed = false,
-		upgrades = { long_clip = 0, power_band = 0, cat_bell = 0, grip_boots = 0 },
-		redeemedCodes = {},
-	}
-end
 
 local function utcDay(): number
 	return math.floor(os.time() / 86400)
+end
+
+local function defaultProf(): StoredProfile
+	local stats: { [string]: number } = {}
+	for _, k in ipairs(STAT_KEYS) do
+		stats[k] = 0
+	end
+	return {
+		v = 2,
+		coins = GameConfig.STARTING_COINS,
+		streak = 0,
+		lastDailyDay = 0,
+		upgrades = { long_clip = 0, power_band = 0, cat_bell = 0, grip_boots = 0, soft_steps = 0 },
+		redeemedCodes = {},
+		stats = stats,
+		day = utcDay(),
+		dayStats = {},
+		questsClaimed = {},
+		ownedSkins = { silver_clip = true, no_backpack = true },
+		equippedRope = "silver_clip",
+		equippedBackpack = "no_backpack",
+		achievements = {},
+		purchases = {},
+	}
+end
+
+local function num(v: unknown, lo: number, hi: number): number?
+	if type(v) == "number" and v == v then
+		return math.clamp(math.floor(v), lo, hi)
+	end
+	return nil
+end
+
+local function skinExists(id: string, kind: GameConfig.SkinKind): boolean
+	for _, s in ipairs(GameConfig.SKINS) do
+		if s.id == id and s.kind == kind then
+			return true
+		end
+	end
+	return false
+end
+
+-- Đọc dữ liệu thô (kể cả bản v1 cũ) thành hồ sơ v2 hợp lệ
+local function decode(raw: { [string]: unknown }): StoredProfile
+	local p = defaultProf()
+	p.coins = num(raw.coins, 0, 1e9) or p.coins
+	p.streak = num(raw.streak, 0, 7) or 0
+	p.lastDailyDay = num(raw.lastDailyDay, 0, 1e7) or 0
+	if type(raw.upgrades) == "table" then
+		for k, val in pairs(raw.upgrades :: { [string]: unknown }) do
+			local lvl = num(val, 0, 5)
+			if lvl and p.upgrades[k] ~= nil then
+				p.upgrades[k] = lvl
+			end
+		end
+	end
+	if type(raw.redeemedCodes) == "table" then
+		for k, flag in pairs(raw.redeemedCodes :: { [string]: unknown }) do
+			if flag == true then
+				p.redeemedCodes[k] = true
+			end
+		end
+	end
+	if type(raw.stats) == "table" then
+		local st = raw.stats :: { [string]: unknown }
+		for _, k in ipairs(STAT_KEYS) do
+			p.stats[k] = num(st[k], 0, 1e9) or 0
+		end
+	end
+	-- v1: escapes ở gốc
+	local legacyEsc = num(raw.escapes, 0, 1e9)
+	if legacyEsc and legacyEsc > (p.stats.escapes or 0) then
+		p.stats.escapes = legacyEsc
+	end
+	p.day = num(raw.day, 0, 1e7) or num(raw.dailyQuestDay, 0, 1e7) or utcDay()
+	if type(raw.dayStats) == "table" then
+		for k, val in pairs(raw.dayStats :: { [string]: unknown }) do
+			local n = num(val, 0, 1e6)
+			if n then
+				p.dayStats[k] = n
+			end
+		end
+	elseif num(raw.dailyQuestProgress, 0, 1e6) then
+		p.dayStats.escapes = num(raw.dailyQuestProgress, 0, 1e6) or 0
+	end
+	if type(raw.questsClaimed) == "table" then
+		for k, flag in pairs(raw.questsClaimed :: { [string]: unknown }) do
+			if flag == true then
+				p.questsClaimed[k] = true
+			end
+		end
+	elseif raw.dailyQuestClaimed == true then
+		p.questsClaimed.escape = true
+	end
+	if type(raw.ownedSkins) == "table" then
+		for k, flag in pairs(raw.ownedSkins :: { [string]: unknown }) do
+			if flag == true and (skinExists(k, "rope") or skinExists(k, "backpack")) then
+				p.ownedSkins[k] = true
+			end
+		end
+	end
+	if type(raw.equippedRope) == "string" and p.ownedSkins[raw.equippedRope :: string] and skinExists(raw.equippedRope :: string, "rope") then
+		p.equippedRope = raw.equippedRope :: string
+	end
+	if type(raw.equippedBackpack) == "string" and p.ownedSkins[raw.equippedBackpack :: string] and skinExists(raw.equippedBackpack :: string, "backpack") then
+		p.equippedBackpack = raw.equippedBackpack :: string
+	end
+	if type(raw.achievements) == "table" then
+		for k, flag in pairs(raw.achievements :: { [string]: unknown }) do
+			if flag == true then
+				p.achievements[k] = true
+			end
+		end
+	end
+	if type(raw.purchases) == "table" then
+		for _, id in ipairs(raw.purchases :: { unknown }) do
+			if type(id) == "string" and #p.purchases < MAX_PURCHASE_LOG then
+				table.insert(p.purchases, id :: string)
+			end
+		end
+	end
+	return p
+end
+
+local function rollDay(p: StoredProfile)
+	local today = utcDay()
+	if p.day ~= today then
+		p.day = today
+		p.dayStats = {}
+		p.questsClaimed = {}
+	end
 end
 
 local function syncStats(plr: Player, p: StoredProfile)
@@ -53,24 +192,21 @@ local function syncStats(plr: Player, p: StoredProfile)
 		f.Parent = plr
 		ls = f
 	end
-	local cObj = ls:FindFirstChild("Coins")
-	if not cObj then
-		local iv = Instance.new("IntValue")
-		iv.Name = "Coins"
-		iv.Parent = ls
-		cObj = iv
+	local folder = ls :: Instance
+	local function setInt(name: string, value: number)
+		local obj = folder:FindFirstChild(name)
+		if not obj then
+			local iv = Instance.new("IntValue")
+			iv.Name = name
+			iv.Parent = folder
+			obj = iv
+		end
+		if obj and obj:IsA("IntValue") then
+			obj.Value = math.floor(value)
+		end
 	end
-	local eObj = ls:FindFirstChild("Escapes")
-	if not eObj then
-		local iv = Instance.new("IntValue")
-		iv.Name = "Escapes"
-		iv.Parent = ls
-		eObj = iv
-	end
-	local cIv = cObj :: IntValue
-	cIv.Value = math.floor(p.coins)
-	local eIv = eObj :: IntValue
-	eIv.Value = math.floor(p.escapes)
+	setInt("Coins", p.coins)
+	setInt("Escapes", p.stats.escapes or 0)
 end
 
 function DataProfileService.init()
@@ -78,162 +214,283 @@ function DataProfileService.init()
 		return DataStoreService:GetDataStore(DS_NAME)
 	end)
 	if ok then
-		store = ds :: DataStore
+		store = ds
 	end
 end
 
 function DataProfileService.loadPlayer(plr: Player): StoredProfile
 	local p = defaultProf()
+	local ok = store == nil -- không có DataStore (offline) thì coi như "tải xong" nhưng không lưu được
 	if store then
-		local ok, raw = pcall(function()
-			return (store :: DataStore):GetAsync("u_" .. tostring(plr.UserId))
-		end)
-		if ok and type(raw) == "table" then
-			local tbl = raw :: { [string]: unknown }
-			if type(tbl.coins) == "number" then
-				p.coins = math.max(0, math.floor(tbl.coins :: number))
-			end
-			if type(tbl.escapes) == "number" then
-				p.escapes = math.max(0, math.floor(tbl.escapes :: number))
-			end
-			if type(tbl.upgrades) == "table" then
-				for uKey, uVal in pairs(tbl.upgrades :: { [string]: unknown }) do
-					if type(uVal) == "number" then
-						p.upgrades[uKey] = math.clamp(math.floor(uVal :: number), 0, 5)
-					end
+		for attempt = 1, 3 do
+			local success, raw = pcall(function()
+				return (store :: DataStore):GetAsync("u_" .. tostring(plr.UserId))
+			end)
+			if success then
+				ok = true
+				if type(raw) == "table" then
+					p = decode(raw :: { [string]: unknown })
 				end
+				break
 			end
-			if type(tbl.streak) == "number" then
-				p.streak = math.max(0, math.floor(tbl.streak :: number))
-			end
-			if type(tbl.lastDailyDay) == "number" then
-				p.lastDailyDay = math.floor(tbl.lastDailyDay :: number)
-			end
-			if type(tbl.dailyQuestDay) == "number" then
-				p.dailyQuestDay = math.floor(tbl.dailyQuestDay :: number)
-			end
-			if type(tbl.dailyQuestProgress) == "number" then
-				p.dailyQuestProgress = math.max(0, math.floor(tbl.dailyQuestProgress :: number))
-			end
-			if type(tbl.dailyQuestClaimed) == "boolean" then
-				p.dailyQuestClaimed = tbl.dailyQuestClaimed :: boolean
-			end
-			if type(tbl.redeemedCodes) == "table" then
-				for cKey, cFlag in pairs(tbl.redeemedCodes :: { [string]: unknown }) do
-					if cFlag == true then
-						p.redeemedCodes[cKey] = true
-					end
-				end
+			if attempt < 3 then
+				task.wait(attempt)
 			end
 		end
 	end
-	local today = utcDay()
-	if p.dailyQuestDay ~= today then
-		p.dailyQuestDay = today
-		p.dailyQuestProgress = 0
-		p.dailyQuestClaimed = false
-	end
+	rollDay(p)
 	profiles[plr.UserId] = p
 	dirty[plr.UserId] = false
+	loadOk[plr.UserId] = ok and store ~= nil
 	syncStats(plr, p)
 	return p
 end
 
+function DataProfileService.isPersistent(plr: Player): boolean
+	return loadOk[plr.UserId] == true
+end
+
+-- Không bao giờ gọi DataStore ở đây: nếu hồ sơ chưa tải xong (hoặc người chơi đã rời) thì trả hồ sơ TẠM
+-- không lưu — tránh tải đôi (lần sau ghi đè lần trước) và tránh tạo lại hồ sơ cho người đã thoát.
 function DataProfileService.get(plr: Player): StoredProfile
-	return profiles[plr.UserId] or DataProfileService.loadPlayer(plr)
-end
-
-function DataProfileService.addCoins(plr: Player, amount: number, doublePass: boolean)
-	local p = DataProfileService.get(plr)
-	local gain = math.floor(amount)
-	if gain > 0 and doublePass then
-		gain = math.floor(gain * 2)
+	local p = profiles[plr.UserId]
+	if p then
+		rollDay(p)
+		return p
 	end
+	local tmp = defaultProf()
+	rollDay(tmp)
+	return tmp
+end
+
+function DataProfileService.hasStore(): boolean
+	return store ~= nil
+end
+
+local function touch(plr: Player, p: StoredProfile)
+	if profiles[plr.UserId] ~= p then
+		return -- hồ sơ tạm: không đánh dấu lưu
+	end
+	dirty[plr.UserId] = true
+	syncStats(plr, p)
+end
+
+-- mult: hệ số Xu (x2 pass, VIP...) chỉ áp cho phần thưởng chơi game, không áp cho quà/mã/nạp
+function DataProfileService.addCoins(plr: Player, amount: number, mult: number)
+	local p = DataProfileService.get(plr)
+	local gain = math.floor(amount * (if amount > 0 then math.max(1, mult) else 1))
 	p.coins = math.max(0, p.coins + gain)
-	dirty[plr.UserId] = true
-	syncStats(plr, p)
+	touch(plr, p)
 end
 
-function DataProfileService.recordEscape(plr: Player)
-	local p = DataProfileService.get(plr)
-	p.escapes += 1
-	p.dailyQuestProgress = math.min(GameConfig.DAILY_QUEST_GOAL, p.dailyQuestProgress + 1)
-	dirty[plr.UserId] = true
-	syncStats(plr, p)
+-- Bản sao dạng StatGoal để truyền vào Progression (bảng Luau bất biến kiểu)
+local ACH_GOALS: { Progression.StatGoal } = {}
+for _, a in ipairs(GameConfig.ACHIEVEMENTS) do
+	table.insert(ACH_GOALS, { id = a.id, stat = a.stat, goal = a.goal })
 end
 
-function DataProfileService.buyUpgrade(plr: Player, upgId: string): (boolean, string)
+local function awardBadges(plr: Player, ids: { string })
+	for _, id in ipairs(ids) do
+		for _, a in ipairs(GameConfig.ACHIEVEMENTS) do
+			if a.id == id and a.badgeId > 0 then
+				task.spawn(function()
+					pcall(function()
+						BadgeService:AwardBadgeAsync(plr.UserId, a.badgeId)
+					end)
+				end)
+			end
+		end
+	end
+end
+
+-- Tăng chỉ số (trọn đời + hôm nay); trả về danh sách thành tựu vừa mở
+function DataProfileService.bumpStat(plr: Player, stat: string, n: number): { string }
 	local p = DataProfileService.get(plr)
-	local specFound: { id: string, baseCost: number, stepCost: number, maxLevel: number }? = nil
-	for _, spec in ipairs(GameConfig.F2P_UPGRADES) do
-		if spec.id == upgId then
-			specFound = spec
+	p.stats[stat] = (p.stats[stat] or 0) + n
+	p.dayStats[stat] = (p.dayStats[stat] or 0) + n
+	local fresh = Progression.newAchievements(p.stats, ACH_GOALS, p.achievements)
+	for _, id in ipairs(fresh) do
+		p.achievements[id] = true
+	end
+	touch(plr, p)
+	if #fresh > 0 then
+		awardBadges(plr, fresh)
+	end
+	return fresh
+end
+
+function DataProfileService.quests(plr: Player): { QuestState }
+	local p = DataProfileService.get(plr)
+	local out: { QuestState } = {}
+	for _, q in ipairs(GameConfig.DAILY_QUESTS) do
+		table.insert(out, {
+			id = q.id,
+			progress = Progression.questProgress(p.dayStats, q.stat, q.goal),
+			goal = q.goal,
+			reward = q.reward,
+			claimed = p.questsClaimed[q.id] == true,
+		})
+	end
+	return out
+end
+
+function DataProfileService.buyUpgrade(plr: Player, upgId: string): ActionResult
+	local p = DataProfileService.get(plr)
+	local spec: GameConfig.UpgradeSpec? = nil
+	for _, s in ipairs(GameConfig.F2P_UPGRADES) do
+		if s.id == upgId then
+			spec = s
 			break
 		end
 	end
-	if not specFound then
-		return false, "Invalid upgrade"
+	if spec == nil then
+		return { ok = false, key = "msg_invalid", args = {} }
 	end
 	local lvl = p.upgrades[upgId] or 0
-	if lvl >= specFound.maxLevel then
-		return false, "Max level"
+	local cost = Progression.upgradeCost(spec, lvl)
+	if cost == nil then
+		return { ok = false, key = "msg_upgrade_max", args = {} }
 	end
-	local cost = specFound.baseCost + lvl * specFound.stepCost
 	if p.coins < cost then
-		return false, "Not enough Coins"
+		return { ok = false, key = "msg_no_coins", args = {} }
 	end
 	p.coins -= cost
 	p.upgrades[upgId] = lvl + 1
-	dirty[plr.UserId] = true
-	syncStats(plr, p)
-	return true, "Upgraded " .. upgId .. " Lv." .. tostring(lvl + 1)
+	touch(plr, p)
+	return { ok = true, key = "msg_upgraded", args = { upgId, lvl + 1 } }
 end
 
-function DataProfileService.claimDaily(plr: Player): (boolean, number)
+function DataProfileService.claimDaily(plr: Player): ActionResult
 	local p = DataProfileService.get(plr)
 	local today = utcDay()
-	if p.lastDailyDay == today then
-		return false, 0
+	local streak, can = Progression.nextStreak(p.lastDailyDay, today, p.streak, #GameConfig.DAILY_REWARDS)
+	if not can then
+		return { ok = false, key = "msg_daily_done", args = {} }
 	end
-	p.streak = if p.lastDailyDay == today - 1 then ((p.streak % #GameConfig.DAILY_REWARDS) + 1) else 1
+	p.streak = streak
 	p.lastDailyDay = today
-	local rew = GameConfig.DAILY_REWARDS[p.streak] or 90
-	DataProfileService.addCoins(plr, rew, false)
-	return true, rew
+	local rew = GameConfig.DAILY_REWARDS[streak] or GameConfig.DAILY_REWARDS[1]
+	DataProfileService.addCoins(plr, rew, 1)
+	return { ok = true, key = "msg_daily", args = { rew, streak } }
 end
 
-function DataProfileService.claimQuest(plr: Player): (boolean, number)
+function DataProfileService.dailyReady(plr: Player): boolean
 	local p = DataProfileService.get(plr)
-	if p.dailyQuestClaimed or p.dailyQuestProgress < GameConfig.DAILY_QUEST_GOAL then
-		return false, 0
-	end
-	p.dailyQuestClaimed = true
-	DataProfileService.addCoins(plr, GameConfig.DAILY_QUEST_REWARD, false)
-	return true, GameConfig.DAILY_QUEST_REWARD
+	return p.lastDailyDay ~= utcDay()
 end
 
-function DataProfileService.redeemCode(plr: Player, rawCode: string): (boolean, number)
-	local code = string.upper(string.gsub(rawCode, "%s+", ""))
+function DataProfileService.claimQuest(plr: Player, questId: string): ActionResult
+	local p = DataProfileService.get(plr)
+	for _, q in ipairs(GameConfig.DAILY_QUESTS) do
+		if q.id == questId then
+			if p.questsClaimed[q.id] or Progression.questProgress(p.dayStats, q.stat, q.goal) < q.goal then
+				return { ok = false, key = "msg_quest_not", args = {} }
+			end
+			p.questsClaimed[q.id] = true
+			DataProfileService.addCoins(plr, q.reward, 1)
+			return { ok = true, key = "msg_quest", args = { q.reward } }
+		end
+	end
+	return { ok = false, key = "msg_invalid", args = {} }
+end
+
+function DataProfileService.redeemCode(plr: Player, rawCode: string): ActionResult
+	local cleaned = string.gsub(rawCode, "%s+", "")
+	local code = string.upper(cleaned)
 	local rew = GameConfig.GIFTCODES[code]
-	if not rew then
-		return false, 0
+	if rew == nil then
+		return { ok = false, key = "msg_code_bad", args = {} }
 	end
 	local p = DataProfileService.get(plr)
 	if p.redeemedCodes[code] then
-		return false, 0
+		return { ok = false, key = "msg_code_bad", args = {} }
 	end
 	p.redeemedCodes[code] = true
-	DataProfileService.addCoins(plr, rew, false)
-	return true, rew
+	DataProfileService.addCoins(plr, rew, 1)
+	return { ok = true, key = "msg_code_ok", args = { rew } }
 end
 
-function DataProfileService.savePlayer(userId: number)
-	if not store or not dirty[userId] then
-		return
+local function findSkin(id: string): GameConfig.SkinSpec?
+	for _, s in ipairs(GameConfig.SKINS) do
+		if s.id == id then
+			return s
+		end
+	end
+	return nil
+end
+
+-- Mua (bằng Xu) hoặc nhận skin có sẵn qua GamePass, rồi đeo luôn
+function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, hasPass: boolean): ActionResult
+	local p = DataProfileService.get(plr)
+	local s = findSkin(skinId)
+	if s == nil then
+		return { ok = false, key = "msg_invalid", args = {} }
+	end
+	if not p.ownedSkins[s.id] then
+		if s.passKey ~= nil and hasPass then
+			p.ownedSkins[s.id] = true
+		elseif p.coins >= s.cost then
+			p.coins -= s.cost
+			p.ownedSkins[s.id] = true
+		else
+			return { ok = false, key = "msg_no_coins", args = {} }
+		end
+		if s.kind == "rope" then
+			p.equippedRope = s.id
+		else
+			p.equippedBackpack = s.id
+		end
+		touch(plr, p)
+		return { ok = true, key = "msg_skin_bought", args = { s.id } }
+	end
+	if s.kind == "rope" then
+		p.equippedRope = s.id
+	else
+		p.equippedBackpack = s.id
+	end
+	touch(plr, p)
+	return { ok = true, key = "msg_skin_equipped", args = { s.id } }
+end
+
+function DataProfileService.grantSkin(plr: Player, skinId: string)
+	local p = DataProfileService.get(plr)
+	if findSkin(skinId) and not p.ownedSkins[skinId] then
+		p.ownedSkins[skinId] = true
+		touch(plr, p)
+	end
+end
+
+function DataProfileService.skinColor(id: string): Color3
+	local s = findSkin(id)
+	if s then
+		return Color3.fromRGB(s.color[1], s.color[2], s.color[3])
+	end
+	return Color3.fromRGB(203, 213, 225)
+end
+
+-- Giao dịch Robux: chống cộng đôi kể cả sau khi server khởi động lại
+function DataProfileService.hasPurchase(plr: Player, purchaseId: string): boolean
+	local p = DataProfileService.get(plr)
+	return table.find(p.purchases, purchaseId) ~= nil
+end
+
+function DataProfileService.recordPurchase(plr: Player, purchaseId: string): boolean
+	local p = DataProfileService.get(plr)
+	table.insert(p.purchases, purchaseId)
+	while #p.purchases > MAX_PURCHASE_LOG do
+		table.remove(p.purchases, 1)
+	end
+	dirty[plr.UserId] = true
+	return DataProfileService.savePlayer(plr.UserId)
+end
+
+function DataProfileService.savePlayer(userId: number): boolean
+	if not store or not dirty[userId] or not loadOk[userId] then
+		return not dirty[userId]
 	end
 	local snap = profiles[userId]
 	if not snap then
-		return
+		return true
 	end
 	dirty[userId] = false
 	local ok = pcall(function()
@@ -244,18 +501,34 @@ function DataProfileService.savePlayer(userId: number)
 	if not ok then
 		dirty[userId] = true
 	end
+	return ok
 end
 
 function DataProfileService.cleanupPlayer(userId: number)
 	DataProfileService.savePlayer(userId)
 	profiles[userId] = nil
 	dirty[userId] = nil
+	loadOk[userId] = nil
 end
 
 function DataProfileService.saveAllActive()
 	for _, plr in ipairs(Players:GetPlayers()) do
 		DataProfileService.savePlayer(plr.UserId)
 	end
+end
+
+-- Tự lưu định kỳ hồ sơ có thay đổi
+function DataProfileService.startAutosave(intervalSec: number)
+	task.spawn(function()
+		while true do
+			task.wait(intervalSec)
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if dirty[plr.UserId] then
+					DataProfileService.savePlayer(plr.UserId)
+				end
+			end
+		end
+	end)
 end
 
 return DataProfileService
