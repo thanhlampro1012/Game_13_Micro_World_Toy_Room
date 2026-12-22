@@ -1,0 +1,17 @@
+--!strict
+-- src/shared/RemoteNames.luau
+-- Hợp đồng RemoteEvents cho Game 13: Micro-World: Toy Room
+
+local RemoteNames = {
+	FOLDER_NAME = "ToyRoomRemotes",
+	GRAPPLE_HOOK = "GrappleHook",
+	FIRE_RUBBERBAND = "FireRubberband",
+	COLLECT_PART = "CollectPart",
+	SHOP_ACTION = "ShopAction",
+	MONETIZE_REQUEST = "MonetizeRequest",
+	SET_LANGUAGE = "SetLanguage",
+	STATE_SYNC = "StateSync",
+	TOAST_NOTIFY = "ToastNotify",
+}
+
+return RemoteNames
