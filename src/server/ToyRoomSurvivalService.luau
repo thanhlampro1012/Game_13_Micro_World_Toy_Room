@@ -71,6 +71,7 @@ local phase: SurvivalPhase = "SCAVENGE"
 local collected: { [string]: boolean } = {}
 local vacuumTimer = GameConfig.VACUUM_INTERVAL
 local vacuumActive = false
+local cleanerAngle = 0.0
 local stoveTimer = GameConfig.STOVE_OFF_SEC
 local stoveHot = false
 local escapeToken = 0
@@ -413,6 +414,7 @@ local function resetRun()
 	phase = "SCAVENGE"
 	vacuumTimer = GameConfig.VACUUM_INTERVAL
 	vacuumActive = false
+	cleanerAngle = 0.0
 	stoveTimer = GameConfig.STOVE_OFF_SEC
 	stoveHot = false
 	for _, spec in ipairs(GameConfig.PARTS) do
@@ -456,6 +458,12 @@ local function switchRoom(nextRoom: RoomId)
 	end
 	local pad = spawnPos(room)
 	for i, plr in ipairs(Players:GetPlayers()) do
+		local char = plr.Character
+		if char then
+			pcall(function()
+				char:ScaleTo(GameConfig.CHAR_SCALE)
+			end)
+		end
 		teleportPlayer(plr, pad + Vector3.new((i - 1) % 2 * 4 - 2, 0, math.floor((i - 1) / 2) * 4))
 		fxText(plr, "room", 1, roomEnterText("en", room), roomEnterText("vi", room))
 	end
@@ -481,6 +489,12 @@ local function doEscape()
 	end
 	local wasKitchen = room == "KITCHEN"
 	for _, plr in ipairs(Players:GetPlayers()) do
+		local char = plr.Character
+		if char then
+			pcall(function()
+				char:ScaleTo(1.0)
+			end)
+		end
 		DataProfileService.addCoins(plr, GameConfig.ESCAPE_REWARD, MonetizationService.coinMultiplier(plr))
 		bump(plr, "escapes", 1)
 		if wasKitchen then
@@ -970,7 +984,8 @@ local function updateCleaner(dt: number)
 		return
 	end
 	local speed = if vacuumActive then 0.9 else 0.22
-	local t = clockNow * speed
+	cleanerAngle += dt * speed
+	local t = cleanerAngle
 	local c = zone.cf.Position
 	local floorY = c.Y - zone.size.Y / 2
 	local pos = Vector3.new(c.X + math.cos(t) * zone.size.X * 0.45, floorY + 2, c.Z + math.sin(t) * zone.size.Z * 0.45)
@@ -1017,7 +1032,6 @@ local function updateCleaner(dt: number)
 			end
 		end
 	end
-	local _ = dt
 end
 
 local function updateStove(dt: number)

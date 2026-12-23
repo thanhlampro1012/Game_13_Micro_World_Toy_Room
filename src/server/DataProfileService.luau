@@ -5,6 +5,7 @@
 
 local BadgeService = game:GetService("BadgeService")
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -15,8 +16,14 @@ local Progression = require(Shared:WaitForChild("Progression"))
 
 type QuestState = GameTypes.QuestState
 
+export type SessionLock = {
+	jobId: string,
+	lockedAt: number,
+}
+
 export type StoredProfile = {
 	v: number,
+	sessionLock: SessionLock?,
 	coins: number,
 	streak: number,
 	lastDailyDay: number,
@@ -46,11 +53,15 @@ local DataProfileService = {}
 local DS_NAME = "MicroWorldToyRoom_LIVE_v1"
 local STAT_KEYS = { "escapes", "kitchenEscapes", "keyPresses", "distractions", "goldButtons", "rulerRides" }
 local MAX_PURCHASE_LOG = 60
+local SESSION_LOCK_TTL_SEC = 300
+local CURRENT_JOB_ID = if #game.JobId > 0 then game.JobId else HttpService:GenerateGUID(false)
 
 local profiles: { [number]: StoredProfile } = {}
 local savesInFlight = 0
 local dirty: { [number]: boolean } = {}
 local loadOk: { [number]: boolean } = {}
+local writing: { [number]: boolean } = {}
+local closing: { [number]: boolean } = {}
 local store: DataStore? = nil
 
 local function utcDay(): number
@@ -64,6 +75,7 @@ local function defaultProf(): StoredProfile
 	end
 	return {
 		v = 2,
+		sessionLock = nil,
 		coins = GameConfig.STARTING_COINS,
 		streak = 0,
 		lastDailyDay = 0,
@@ -222,19 +234,71 @@ function DataProfileService.init()
 	end
 end
 
+local function cloneProfile(p: StoredProfile): StoredProfile
+	local copy = table.clone(p)
+	copy.upgrades = table.clone(p.upgrades)
+	copy.redeemedCodes = table.clone(p.redeemedCodes)
+	copy.stats = table.clone(p.stats)
+	copy.dayStats = table.clone(p.dayStats)
+	copy.questsClaimed = table.clone(p.questsClaimed)
+	copy.ownedSkins = table.clone(p.ownedSkins)
+	copy.achievements = table.clone(p.achievements)
+	copy.purchases = table.clone(p.purchases)
+	return copy
+end
+
+local function hasForeignLock(raw: unknown, nowSec: number): boolean
+	if type(raw) ~= "table" then
+		return false
+	end
+	local lock = (raw :: { [string]: unknown }).sessionLock
+	if type(lock) ~= "table" then
+		return false
+	end
+	local lt = lock :: { [string]: unknown }
+	local jobId = lt.jobId
+	if type(jobId) ~= "string" or jobId == "" or jobId == CURRENT_JOB_ID then
+		return false
+	end
+	local lockedAt = if type(lt.lockedAt) == "number" then lt.lockedAt else 0
+	return (nowSec - lockedAt) < SESSION_LOCK_TTL_SEC
+end
+
+local function ownsLock(raw: unknown): boolean
+	if type(raw) ~= "table" then
+		return false
+	end
+	local lock = (raw :: { [string]: unknown }).sessionLock
+	if type(lock) ~= "table" then
+		return false
+	end
+	return (lock :: { [string]: unknown }).jobId == CURRENT_JOB_ID
+end
+
 function DataProfileService.loadPlayer(plr: Player): StoredProfile
 	local p = defaultProf()
 	local ok = store == nil -- không có DataStore (offline) thì coi như "tải xong" nhưng không lưu được
 	if store then
+		local ds = store :: DataStore
+		local key = "u_" .. tostring(plr.UserId)
 		for attempt = 1, 3 do
-			local success, raw = pcall(function()
-				return (store :: DataStore):GetAsync("u_" .. tostring(plr.UserId))
+			local acquired: StoredProfile? = nil
+			local success = pcall(function()
+				ds:UpdateAsync(key, function(raw: unknown)
+					acquired = nil
+					local nowSec = os.time()
+					if hasForeignLock(raw, nowSec) then
+						return nil -- server khác đang giữ khoá phiên: không ghi đè
+					end
+					local decoded = if type(raw) == "table" then decode(raw :: { [string]: unknown }) else defaultProf()
+					decoded.sessionLock = { jobId = CURRENT_JOB_ID, lockedAt = nowSec }
+					acquired = decoded
+					return decoded
+				end)
 			end)
-			if success then
+			if success and acquired ~= nil then
 				ok = true
-				if type(raw) == "table" then
-					p = decode(raw :: { [string]: unknown })
-				end
+				p = acquired
 				break
 			end
 			if attempt < 3 then
@@ -248,6 +312,10 @@ function DataProfileService.loadPlayer(plr: Player): StoredProfile
 	loadOk[plr.UserId] = ok and store ~= nil
 	syncStats(plr, p)
 	return p
+end
+
+function DataProfileService.isLoaded(plr: Player): boolean
+	return profiles[plr.UserId] ~= nil and not closing[plr.UserId]
 end
 
 function DataProfileService.isPersistent(plr: Player): boolean
@@ -478,49 +546,100 @@ function DataProfileService.hasPurchase(plr: Player, purchaseId: string): boolea
 	return table.find(p.purchases, purchaseId) ~= nil
 end
 
-function DataProfileService.recordPurchase(plr: Player, purchaseId: string): boolean
-	local p = profiles[plr.UserId]
-	if not p then
-		return false -- chưa tải hồ sơ (get() sẽ trả hồ sơ TẠM): để Roblox gọi lại sau
+function DataProfileService.recordPurchase(plr: Player, purchaseId: string, coins: number): (boolean, boolean)
+	local uid = plr.UserId
+	local p = profiles[uid]
+	if not p or writing[uid] or closing[uid] then
+		return false, false -- chưa tải hồ sơ hoặc đang lưu: để Roblox gọi lại sau
 	end
 	if table.find(p.purchases, purchaseId) then
-		return true
+		return true, true
 	end
+	local gain = math.max(0, math.floor(coins))
+	if store then
+		if not loadOk[uid] then
+			return false, false -- hồ sơ tạm không có lock: tuyệt đối không xác nhận Robux
+		end
+		local ds = store :: DataStore
+		local snap = cloneProfile(p)
+		snap.coins = math.max(0, snap.coins + gain)
+		table.insert(snap.purchases, purchaseId)
+		while #snap.purchases > MAX_PURCHASE_LOG do
+			table.remove(snap.purchases, 1)
+		end
+		snap.sessionLock = { jobId = CURRENT_JOB_ID, lockedAt = os.time() }
+		writing[uid] = true
+		savesInFlight += 1
+		local ok, result = pcall(function()
+			return ds:UpdateAsync("u_" .. tostring(uid), function(oldRaw: unknown)
+				if not ownsLock(oldRaw) then
+					return nil
+				end
+				return snap
+			end)
+		end)
+		savesInFlight -= 1
+		writing[uid] = nil
+		if not ok or result == nil then
+			return false, false -- lưu lỗi: KHÔNG sửa RAM để lần retry sau không trả PurchaseGranted giả
+		end
+	end
+	p.coins = math.max(0, p.coins + gain)
 	table.insert(p.purchases, purchaseId)
 	while #p.purchases > MAX_PURCHASE_LOG do
 		table.remove(p.purchases, 1)
 	end
-	dirty[plr.UserId] = true
-	if not store then
-		return true -- Studio chưa bật API DataStore: danh sách trong phiên vẫn chống cộng đôi
-	end
-	return DataProfileService.savePlayer(plr.UserId)
+	syncStats(plr, p)
+	return true, false
 end
 
-function DataProfileService.savePlayer(userId: number): boolean
-	if not store or not dirty[userId] or not loadOk[userId] then
+function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): boolean
+	if not store or not loadOk[userId] then
 		return not dirty[userId]
 	end
-	local snap = profiles[userId]
-	if not snap then
+	if not releaseLock and not dirty[userId] then
 		return true
 	end
+	if releaseLock then
+		closing[userId] = true
+		while writing[userId] do
+			task.wait(0.05)
+		end
+	elseif writing[userId] or closing[userId] then
+		return false
+	end
+	local prof = profiles[userId]
+	if not prof then
+		return true
+	end
+	local snap = cloneProfile(prof)
+	snap.sessionLock = if releaseLock then nil else { jobId = CURRENT_JOB_ID, lockedAt = os.time() }
 	dirty[userId] = false
+	writing[userId] = true
 	savesInFlight += 1
-	local ok = pcall(function()
-		(store :: DataStore):UpdateAsync("u_" .. tostring(userId), function(_old: unknown)
+	local ok, result = pcall(function()
+		return (store :: DataStore):UpdateAsync("u_" .. tostring(userId), function(oldRaw: unknown)
+			if not ownsLock(oldRaw) then
+				return nil
+			end
 			return snap
 		end)
 	end)
 	savesInFlight -= 1
-	if not ok then
+	writing[userId] = nil
+	if not ok or result == nil then
 		dirty[userId] = true
+		return false
 	end
-	return ok
+	if releaseLock then
+		loadOk[userId] = false
+	end
+	return true
 end
 
 function DataProfileService.cleanupPlayer(userId: number)
-	DataProfileService.savePlayer(userId)
+	DataProfileService.savePlayer(userId, true)
+	closing[userId] = nil
 	profiles[userId] = nil
 	dirty[userId] = nil
 	loadOk[userId] = nil
@@ -528,7 +647,7 @@ end
 
 function DataProfileService.saveAllActive()
 	for _, plr in ipairs(Players:GetPlayers()) do
-		DataProfileService.savePlayer(plr.UserId)
+		task.spawn(DataProfileService.savePlayer, plr.UserId, true)
 	end
 end
 

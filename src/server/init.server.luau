@@ -58,6 +58,8 @@ MonetizationService.init({
 	notify = notify,
 	hasPurchase = DataProfileService.hasPurchase,
 	recordPurchase = DataProfileService.recordPurchase,
+	isLoaded = DataProfileService.isLoaded,
+	refresh = ToyRoomSurvivalService.refresh,
 	onPassUnlocked = function(plr: Player, passKey: string)
 		if passKey == "golden_clip" then
 			DataProfileService.grantSkin(plr, "golden_clip")
@@ -94,6 +96,10 @@ local function onJoin(plr: Player)
 		end)
 	)
 	DataProfileService.loadPlayer(plr)
+	if plr.Parent == nil then
+		DataProfileService.cleanupPlayer(plr.UserId)
+		return
+	end
 	MonetizationService.preloadPlayerPasses(plr)
 	ToyRoomSurvivalService.onPlayerAdded(plr)
 end
@@ -141,7 +147,7 @@ shopR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown, argRaw: unkno
 	if not SecurityGuard.checkRateLimit(plr, "shop", 0.25, 5) then
 		return
 	end
-	if not SecurityGuard.isSafeShortString(actRaw, 24) then
+	if not SecurityGuard.isSafeShortString(actRaw, 24) or not DataProfileService.isLoaded(plr) then
 		return
 	end
 	local act = actRaw :: string

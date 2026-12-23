@@ -15,7 +15,9 @@ export type Hooks = {
 	distractCat: (player: Player) -> (),
 	notify: (player: Player, key: string, args: { string | number }) -> (),
 	hasPurchase: (player: Player, purchaseId: string) -> boolean,
-	recordPurchase: (player: Player, purchaseId: string) -> boolean,
+	recordPurchase: (player: Player, purchaseId: string, coins: number) -> (boolean, boolean),
+	isLoaded: (player: Player) -> boolean,
+	refresh: (player: Player) -> (),
 	onPassUnlocked: (player: Player, passKey: string) -> (),
 	langOf: (player: Player) -> "en" | "vi",
 }
@@ -61,7 +63,7 @@ function MonetizationService.init(hooks: Hooks)
 	end)
 	MarketplaceService.ProcessReceipt = function(info: { PlayerId: number, ProductId: number, PurchaseId: string }): Enum.ProductPurchaseDecision
 		local plr = Players:GetPlayerByUserId(info.PlayerId)
-		if not plr then
+		if not plr or not hooks.isLoaded(plr) then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 		if hooks.hasPurchase(plr, info.PurchaseId) then
@@ -69,16 +71,20 @@ function MonetizationService.init(hooks: Hooks)
 		end
 		for prodKey, prod in pairs(MonetizationConfig.DEV_PRODUCTS) do
 			if prod.assetId > 0 and prod.assetId == info.ProductId then
-				if prodKey == "distract_cat" then
-					hooks.distractCat(plr)
-				else
-					hooks.grantCoins(plr, prod.coins)
-				end
-				-- chỉ báo "đã giao" khi đã ghi được PurchaseId; nếu lưu lỗi Roblox sẽ gọi lại và ta bỏ qua nhờ hasPurchase
-				if not hooks.recordPurchase(plr, info.PurchaseId) then
+				local coinGrant = if prodKey == "distract_cat" then 0 else prod.coins
+				-- Ghi biên nhận (+ Xu) bền vững vào DataStore TRƯỚC khi thực thi hiệu ứng hoặc trả PurchaseGranted
+				local savedOk, already = hooks.recordPurchase(plr, info.PurchaseId, coinGrant)
+				if not savedOk then
 					return Enum.ProductPurchaseDecision.NotProcessedYet
 				end
-				hooks.notify(plr, "msg_purchased", { label(hooks, plr, prod.nameEn, prod.nameVi) })
+				if not already then
+					if prodKey == "distract_cat" then
+						hooks.distractCat(plr)
+					else
+						hooks.refresh(plr)
+					end
+					hooks.notify(plr, "msg_purchased", { label(hooks, plr, prod.nameEn, prod.nameVi) })
+				end
 				return Enum.ProductPurchaseDecision.PurchaseGranted
 			end
 		end
