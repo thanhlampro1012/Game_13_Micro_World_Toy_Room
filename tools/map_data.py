@@ -191,9 +191,16 @@ def bedroom() -> list[P]:
         _zone("Zone_RulerTop", (8, 8, 6), (-36, DESK_TOP_Y + 3, -1)),
         _zone("Zone_RulerBottom", (10, 8, 8), (-36, 3, 36)),
         _zone("Zone_RulerPath", (8, 6, 46), (-36, 15.74, 17.74), (35.5, 0, 0)),
+        _zone("Zone_SafeLobby", (17, 8, 13), (-46, 15.2, 6)),
         P("SpawnPad_BEDROOM", (8, 0.2, 8), (0, 1.1, 32), (34, 197, 94), "Neon", "Zones", collide=False, transp=1.0, tags=("zone",)),
     ]
-    out.append(P("ToyRoomSpawn", (8, 1, 8), (0, 0.5, 32), (34, 197, 94), "SmoothPlastic", g, cls="SpawnLocation"))
+    out += [
+        P("LobbyRailW", (0.6, 2.2, 12.6), (-54.2, 12.3, 6), (14, 116, 144), "Plastic", g),
+        P("LobbyRailN", (16.6, 2.2, 0.6), (-46, 12.3, -0.2), (14, 116, 144), "Plastic", g),
+        P("LobbyRailS", (16.6, 2.2, 0.6), (-46, 12.3, 12.2), (14, 116, 144), "Plastic", g),
+        P("LobbySafeTrim", (0.5, 0.3, 12.2), (-37.7, 11.35, 6), (74, 222, 128), "Neon", g, collide=False),
+    ]
+    out.append(P("ToyRoomSpawn", (8, 1, 8), (-46, 11.7, 6), (34, 197, 94), "SmoothPlastic", g, cls="SpawnLocation"))
     return out
 
 

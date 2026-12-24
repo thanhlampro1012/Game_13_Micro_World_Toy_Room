@@ -7,6 +7,7 @@ local RemoteNames = {
 	GRAPPLE_HOOK = "GrappleHook",
 	FIRE_RUBBERBAND = "FireRubberband",
 	COLLECT_PART = "CollectPart",
+	ENTER_GAME = "EnterGame",
 	SHOP_ACTION = "ShopAction",
 	MONETIZE_REQUEST = "MonetizeRequest",
 	SET_LANGUAGE = "SetLanguage",

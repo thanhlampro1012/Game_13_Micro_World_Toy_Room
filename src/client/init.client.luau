@@ -16,6 +16,7 @@ HudController.init({
 	grappleHook = wr(RemoteNames.GRAPPLE_HOOK),
 	fireRubberband = wr(RemoteNames.FIRE_RUBBERBAND),
 	collectPart = wr(RemoteNames.COLLECT_PART),
+	enterGame = wr(RemoteNames.ENTER_GAME),
 	shopAction = wr(RemoteNames.SHOP_ACTION),
 	monetizeRequest = wr(RemoteNames.MONETIZE_REQUEST),
 	setLanguage = wr(RemoteNames.SET_LANGUAGE),

@@ -1,6 +1,6 @@
 <roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
   <External>null</External><External>nil</External>
-  <Item class="Folder" referent="RBX1300022"><Properties><string name="Name">Game_13_Micro_World_Toy_Room_Package</string></Properties>
+  <Item class="Folder" referent="RBX1300023"><Properties><string name="Name">Game_13_Micro_World_Toy_Room_Package</string></Properties>
     <Item class="Folder" referent="RBX1300008"><Properties><string name="Name">Shared</string></Properties>
     <Item class="ModuleScript" referent="RBX1300001"><Properties><string name="Name">GameConfig</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/shared/GameConfig.luau
@@ -288,6 +288,8 @@ export type PlayerSnapshot = {
 	achievements: { [string]: boolean },
 	dailyReady: boolean,
 	streak: number,
+	loaded: boolean,
+	inLobby: boolean,
 }
 
 export type StatePayload = {
@@ -301,6 +303,10 @@ export type StatePayload = {
 	catState: CatState,
 	catTargetUserId: number,
 	catDistractedSec: number,
+	catPounceActive: boolean,
+	catPounceX: number,
+	catPounceY: number,
+	catPounceZ: number,
 	goldButtonsLeft: number,
 	parts: { PartItemState },
 	playerData: PlayerSnapshot,
@@ -315,6 +321,10 @@ export type FxCue = {
 	strength: number,
 	textEn: string,
 	textVi: string,
+	x: number?,
+	y: number?,
+	z: number?,
+	radius: number?,
 }
 
 return {}
@@ -342,6 +352,14 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	btn_claim = { en = "CLAIM", vi = "NHẬN" },
 	btn_equip = { en = "EQUIP", vi = "ĐEO" },
 	btn_equipped = { en = "EQUIPPED", vi = "ĐANG ĐEO" },
+	btn_play = { en = "PLAY", vi = "VÀO PHÒNG" },
+	hud_title_name = { en = "MICRO-WORLD: TOY ROOM", vi = "THẾ GIỚI TÍ HON: PHÒNG ĐỒ CHƠI" },
+	hud_title_sub = { en = "2cm tall in a giant house. Grab 4 parts & escape the Cat!", vi = "Cao 2cm trong nhà khổng lồ. Gom 4 linh kiện & né Mèo Boss!" },
+	hud_loading = { en = "Loading profile...", vi = "Đang tải hồ sơ..." },
+	hud_ready = { en = "Safe Toy-Box Lobby · Ready!", vi = "Sảnh Hộp Đồ Chơi An Toàn · Sẵn sàng!" },
+	hud_wp_enlarger = { en = "ENLARGER ({1}/{2})", vi = "MÁY PHÓNG TO ({1}/{2})" },
+	hud_wp_enlarger_ready = { en = "★ BUILD NOW!", vi = "★ LẮP NGAY!" },
+	hud_wp_pounce = { en = "! CAT POUNCE !", vi = "! MÈO VỒ !" },
 	code_placeholder = { en = "Enter code", vi = "Nhập mã quà" },
 	daily_streak = { en = "Login streak: {1} day(s)", vi = "Chuỗi đăng nhập: {1} ngày" },
 
@@ -455,7 +473,7 @@ return Localization
     <Item class="ModuleScript" referent="RBX1300004"><Properties><string name="Name">MapLayout</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/shared/MapLayout.luau
 -- TỰ SINH bởi tools/build_roblox_artifacts.py từ tools/map_data.py — KHÔNG SỬA TAY.
--- 307 khối: Phòng Ngủ, Nhà Bếp, vùng gameplay, Mèo Boss, Máy Hút Bụi, Robot Lau Nhà.
+-- 312 khối: Phòng Ngủ, Nhà Bếp, vùng gameplay, Mèo Boss, Máy Hút Bụi, Robot Lau Nhà.
 
 export type Entry = {
 	n: string,
@@ -632,8 +650,13 @@ local MapLayout: { Entry } = {
 	{ n = "Zone_RulerTop", c = "Part", g = "Zones", s = { 8, 8, 6 }, p = { -36, 29, -1 }, r = { 0, 0, 0 }, col = { 255, 255, 255 }, m = "SmoothPlastic", sh = "Block", cc = false, t = 1, pr = false },
 	{ n = "Zone_RulerBottom", c = "Part", g = "Zones", s = { 10, 8, 8 }, p = { -36, 3, 36 }, r = { 0, 0, 0 }, col = { 255, 255, 255 }, m = "SmoothPlastic", sh = "Block", cc = false, t = 1, pr = false },
 	{ n = "Zone_RulerPath", c = "Part", g = "Zones", s = { 8, 6, 46 }, p = { -36, 15.74, 17.74 }, r = { 35.5, 0, 0 }, col = { 255, 255, 255 }, m = "SmoothPlastic", sh = "Block", cc = false, t = 1, pr = false },
+	{ n = "Zone_SafeLobby", c = "Part", g = "Zones", s = { 17, 8, 13 }, p = { -46, 15.2, 6 }, r = { 0, 0, 0 }, col = { 255, 255, 255 }, m = "SmoothPlastic", sh = "Block", cc = false, t = 1, pr = false },
 	{ n = "SpawnPad_BEDROOM", c = "Part", g = "Zones", s = { 8, 0.2, 8 }, p = { 0, 1.1, 32 }, r = { 0, 0, 0 }, col = { 34, 197, 94 }, m = "Neon", sh = "Block", cc = false, t = 1, pr = false },
-	{ n = "ToyRoomSpawn", c = "SpawnLocation", g = "Bedroom", s = { 8, 1, 8 }, p = { 0, 0.5, 32 }, r = { 0, 0, 0 }, col = { 34, 197, 94 }, m = "SmoothPlastic", sh = "Block", cc = true, t = 0, pr = false },
+	{ n = "LobbyRailW", c = "Part", g = "Bedroom", s = { 0.6, 2.2, 12.6 }, p = { -54.2, 12.3, 6 }, r = { 0, 0, 0 }, col = { 14, 116, 144 }, m = "Plastic", sh = "Block", cc = true, t = 0, pr = false },
+	{ n = "LobbyRailN", c = "Part", g = "Bedroom", s = { 16.6, 2.2, 0.6 }, p = { -46, 12.3, -0.2 }, r = { 0, 0, 0 }, col = { 14, 116, 144 }, m = "Plastic", sh = "Block", cc = true, t = 0, pr = false },
+	{ n = "LobbyRailS", c = "Part", g = "Bedroom", s = { 16.6, 2.2, 0.6 }, p = { -46, 12.3, 12.2 }, r = { 0, 0, 0 }, col = { 14, 116, 144 }, m = "Plastic", sh = "Block", cc = true, t = 0, pr = false },
+	{ n = "LobbySafeTrim", c = "Part", g = "Bedroom", s = { 0.5, 0.3, 12.2 }, p = { -37.7, 11.35, 6 }, r = { 0, 0, 0 }, col = { 74, 222, 128 }, m = "Neon", sh = "Block", cc = false, t = 0, pr = false },
+	{ n = "ToyRoomSpawn", c = "SpawnLocation", g = "Bedroom", s = { 8, 1, 8 }, p = { -46, 11.7, 6 }, r = { 0, 0, 0 }, col = { 34, 197, 94 }, m = "SmoothPlastic", sh = "Block", cc = true, t = 0, pr = false },
 	{ n = "KitchenTile_0_0", c = "Part", g = "Kitchen/Floor", s = { 20, 1, 20 }, p = { 250, -0.5, -50 }, r = { 0, 0, 0 }, col = { 255, 255, 255 }, m = "CeramicTiles", sh = "Block", cc = true, t = 0, pr = false },
 	{ n = "KitchenTile_0_1", c = "Part", g = "Kitchen/Floor", s = { 20, 1, 20 }, p = { 250, -0.5, -30 }, r = { 0, 0, 0 }, col = { 148, 163, 184 }, m = "CeramicTiles", sh = "Block", cc = true, t = 0, pr = false },
 	{ n = "KitchenTile_0_2", c = "Part", g = "Kitchen/Floor", s = { 20, 1, 20 }, p = { 250, -0.5, -10 }, r = { 0, 0, 0 }, col = { 255, 255, 255 }, m = "CeramicTiles", sh = "Block", cc = true, t = 0, pr = false },
@@ -932,6 +955,7 @@ local RemoteNames = {
 	GRAPPLE_HOOK = "GrappleHook",
 	FIRE_RUBBERBAND = "FireRubberband",
 	COLLECT_PART = "CollectPart",
+	ENTER_GAME = "EnterGame",
 	SHOP_ACTION = "ShopAction",
 	MONETIZE_REQUEST = "MonetizeRequest",
 	SET_LANGUAGE = "SetLanguage",
@@ -980,6 +1004,7 @@ end
 local grappleR = mkR(RemoteNames.GRAPPLE_HOOK)
 local bandR = mkR(RemoteNames.FIRE_RUBBERBAND)
 local collectR = mkR(RemoteNames.COLLECT_PART)
+local enterGameR = mkR(RemoteNames.ENTER_GAME)
 local shopR = mkR(RemoteNames.SHOP_ACTION)
 local monR = mkR(RemoteNames.MONETIZE_REQUEST)
 local langR = mkR(RemoteNames.SET_LANGUAGE)
@@ -1077,6 +1102,12 @@ end)
 collectR.OnServerEvent:Connect(function(plr: Player)
 	if SecurityGuard.checkRateLimit(plr, "collect", 0.25, 5) then
 		ToyRoomSurvivalService.handleCollectOrBuild(plr)
+	end
+end)
+
+enterGameR.OnServerEvent:Connect(function(plr: Player)
+	if SecurityGuard.checkRateLimit(plr, "enter", 0.5, 3) then
+		ToyRoomSurvivalService.handleEnterGame(plr)
 	end
 end)
 
@@ -2831,6 +2862,7 @@ type PState = {
 	stoveMsgCd: number,
 	lastVy: number,
 	rulerStart: number,
+	inLobby: boolean,
 }
 
 type KeyInfo = { part: BasePart, base: CFrame, cd: number }
@@ -3002,12 +3034,12 @@ local function notifyAllWith(build: (lang: Lang) -> string)
 	end
 end
 
-local function fxText(plr: Player, kind: GameTypes.FxKind, strength: number, textEn: string, textVi: string)
+local function fxText(plr: Player, kind: GameTypes.FxKind, strength: number, textEn: string, textVi: string, x: number?, y: number?, z: number?, radius: number?)
 	local r = remotesRef
 	if not r then
 		return
 	end
-	local cue: FxCue = { kind = kind, strength = strength, textEn = textEn, textVi = textVi }
+	local cue: FxCue = { kind = kind, strength = strength, textEn = textEn, textVi = textVi, x = x, y = y, z = z, radius = radius }
 	r.fxCue:FireClient(plr, cue)
 end
 
@@ -3093,6 +3125,10 @@ local function syncPlayer(plr: Player)
 		catState = if brain then brain.state else "PATROL",
 		catTargetUserId = if brain then brain.targetId else 0,
 		catDistractedSec = if brain then math.ceil(brain.distractSec) else 0,
+		catPounceActive = brain ~= nil and brain.state == "POUNCE",
+		catPounceX = if brain then brain.target.x else 0,
+		catPounceY = if brain then brain.target.y else 0,
+		catPounceZ = if brain then brain.target.z else 0,
 		goldButtonsLeft = goldLeft(),
 		parts = parts,
 		playerData = {
@@ -3110,6 +3146,8 @@ local function syncPlayer(plr: Player)
 			achievements = prof.achievements,
 			dailyReady = DataProfileService.dailyReady(plr),
 			streak = prof.streak,
+			loaded = DataProfileService.isLoaded(plr),
+			inLobby = st.inLobby,
 		},
 		bannerEn = bannerFn("en"),
 		bannerVi = bannerFn("vi"),
@@ -3170,7 +3208,7 @@ end
 ---------------------------------------------------------------- tiếng ồn → mèo
 local function makeNoise(plr: Player, pos: Vector3, loud: number, soft: boolean)
 	local st = pstate[plr.UserId]
-	if not st then
+	if not st or st.inLobby then
 		return
 	end
 	local l = loud
@@ -3239,6 +3277,10 @@ local function switchRoom(nextRoom: RoomId)
 	end
 	local pad = spawnPos(room)
 	for i, plr in ipairs(Players:GetPlayers()) do
+		local st = pstate[plr.UserId]
+		if st and st.inLobby then
+			continue
+		end
 		local char = plr.Character
 		if char then
 			pcall(function()
@@ -3270,6 +3312,10 @@ local function doEscape()
 	end
 	local wasKitchen = room == "KITCHEN"
 	for _, plr in ipairs(Players:GetPlayers()) do
+		local st = pstate[plr.UserId]
+		if st and st.inLobby then
+			continue
+		end
 		local char = plr.Character
 		if char then
 			pcall(function()
@@ -3453,9 +3499,24 @@ function ToyRoomSurvivalService.onCharacterAdded(plr: Player)
 		hum.JumpHeight = GameConfig.JUMP_HEIGHT
 	end
 	ToyRoomSurvivalService.applyBackpack(plr)
-	if room ~= "BEDROOM" then
+	if st and st.inLobby then
+		teleportPlayer(plr, Vector3.new(-46, 11.7, 6))
+	elseif room ~= "BEDROOM" then
 		teleportPlayer(plr, spawnPos(room))
 	end
+end
+
+function ToyRoomSurvivalService.handleEnterGame(plr: Player)
+	local st = pstate[plr.UserId]
+	if not st or not st.inLobby then
+		return
+	end
+	st.inLobby = false
+	st.hp = GameConfig.STARTING_HP
+	local idx = table.find(Players:GetPlayers(), plr) or 1
+	local offset = Vector3.new((idx - 1) % 2 * 4 - 2, 0, math.floor((idx - 1) / 2) * 4)
+	teleportPlayer(plr, spawnPos(room) + offset)
+	syncPlayer(plr)
 end
 
 function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
@@ -3473,6 +3534,7 @@ function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
 		stoveMsgCd = 0,
 		lastVy = 0,
 		rulerStart = 0,
+		inLobby = true,
 	}
 	if plr.Character then
 		ToyRoomSurvivalService.onCharacterAdded(plr)
@@ -3695,16 +3757,30 @@ local function updateCat(dt: number)
 	end
 	for _, e in ipairs(CatBrain.step(brain, dt, track)) do
 		if e.kind == "pounce_start" then
-			local target = Players:GetPlayerByUserId(e.targetId)
-			if target then
-				fxText(target, "pounce_warn", 1, Localization.t("en", "msg_pounce_warn"), Localization.t("vi", "msg_pounce_warn"))
+			local landY = brain.zone.floorY + 0.15
+			for _, plr in ipairs(Players:GetPlayers()) do
+				local st = pstate[plr.UserId]
+				if st and not st.inLobby then
+					local isTgt = plr.UserId == e.targetId
+					fxText(
+						plr,
+						"pounce_warn",
+						1,
+						if isTgt then Localization.t("en", "msg_pounce_warn") else "",
+						if isTgt then Localization.t("vi", "msg_pounce_warn") else "",
+						e.x,
+						landY,
+						e.z,
+						GameConfig.CAT_POUNCE_RADIUS
+					)
+				end
 			end
 		elseif e.kind == "pounce_land" then
 			local land = Vector3.new(e.x, e.y, e.z)
 			for _, plr in ipairs(Players:GetPlayers()) do
 				local hrp = hrpOf(plr)
 				local st = pstate[plr.UserId]
-				if hrp and st then
+				if hrp and st and not st.inLobby then
 					local d = hrp.Position - land
 					local flatD = Vector3.new(d.X, d.Y * 0.5, d.Z).Magnitude
 					if flatD <= GameConfig.CAT_POUNCE_RADIUS and st.catHitCd <= 0 then
@@ -3726,7 +3802,7 @@ local function updateCat(dt: number)
 		for _, plr in ipairs(Players:GetPlayers()) do
 			local hrp = hrpOf(plr)
 			local st = pstate[plr.UserId]
-			if hrp and st and st.catHitCd <= 0 then
+			if hrp and st and not st.inLobby and st.catHitCd <= 0 then
 				local d = hrp.Position - v3(brain.pos)
 				if Vector3.new(d.X, 0, d.Z).Magnitude < GameConfig.CAT_TOUCH_RADIUS and math.abs(d.Y) < 8 then
 					st.catHitCd = 1.5
@@ -3795,7 +3871,7 @@ local function updateCleaner(dt: number)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local hrp = hrpOf(plr)
 		local st = pstate[plr.UserId]
-		if hrp and st and hrp.Position.Y < floorY + 8 then
+		if hrp and st and not st.inLobby and hrp.Position.Y < floorY + 8 then
 			local diff = Vector3.new(pos.X - hrp.Position.X, 0, pos.Z - hrp.Position.Z)
 			local d = diff.Magnitude
 			if d < GameConfig.VACUUM_SUCK_RADIUS and st.suckCd <= 0 then
@@ -3837,7 +3913,7 @@ local function updateStove(dt: number)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local hrp = hrpOf(plr)
 		local st = pstate[plr.UserId]
-		if hrp and st then
+		if hrp and st and not st.inLobby then
 			for _, b in ipairs(burners) do
 				if inZone(b.zone, hrp.Position) then
 					st.hp -= GameConfig.STOVE_DPS * dt
@@ -3891,10 +3967,14 @@ local function updatePlayers(dt: number)
 	local rulerTop = zoneOf("Zone_RulerTop")
 	local rulerBottom = zoneOf("Zone_RulerBottom")
 	local rulerPath = zoneOf("Zone_RulerPath")
+	local safeLobby = zoneOf("Zone_SafeLobby")
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local st = pstate[plr.UserId]
 		local hrp = hrpOf(plr)
 		if st and hrp then
+			if st.inLobby and safeLobby and not inZone(safeLobby, hrp.Position) then
+				st.inLobby = false
+			end
 			st.grappleCd = math.max(0, st.grappleCd - dt)
 			st.bandCd = math.max(0, st.bandCd - dt)
 			st.catHitCd = math.max(0, st.catHitCd - dt)
@@ -4033,7 +4113,7 @@ return ToyRoomSurvivalService
 ]]></ProtectedString></Properties>
     </Item>
     </Item>
-    <Item class="LocalScript" referent="RBX1300021"><Properties><string name="Name">Client</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="LocalScript" referent="RBX1300022"><Properties><string name="Name">Client</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/client/init.client.luau
 -- Khởi chạy Client cho Game 13: Micro-World: Toy Room
 
@@ -4051,6 +4131,7 @@ HudController.init({
 	grappleHook = wr(RemoteNames.GRAPPLE_HOOK),
 	fireRubberband = wr(RemoteNames.FIRE_RUBBERBAND),
 	collectPart = wr(RemoteNames.COLLECT_PART),
+	enterGame = wr(RemoteNames.ENTER_GAME),
 	shopAction = wr(RemoteNames.SHOP_ACTION),
 	monetizeRequest = wr(RemoteNames.MONETIZE_REQUEST),
 	setLanguage = wr(RemoteNames.SET_LANGUAGE),
@@ -4209,15 +4290,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
+local Progression = require(Shared:WaitForChild("Progression"))
 
 local Effects = require(script.Parent:WaitForChild("EffectsAndAudioController"))
 local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
+local WaypointController = require(script.Parent:WaitForChild("WaypointController"))
 
 type StatePayload = GameTypes.StatePayload
 type FxCue = GameTypes.FxCue
@@ -4228,6 +4312,7 @@ export type ClientRemotes = {
 	grappleHook: RemoteEvent,
 	fireRubberband: RemoteEvent,
 	collectPart: RemoteEvent,
+	enterGame: RemoteEvent,
 	shopAction: RemoteEvent,
 	monetizeRequest: RemoteEvent,
 	setLanguage: RemoteEvent,
@@ -4388,6 +4473,19 @@ function HudController.init(remotes: ClientRemotes)
 	local btnShop = mkBtn(top, "ShopBtn", COL.green, 15)
 	local topBtns = { btnLang, btnSfx, btnHelp, btnShop }
 
+	local shopDot = Instance.new("Frame")
+	shopDot.Name = "RedDot"
+	shopDot.AnchorPoint = Vector2.new(1, 0)
+	shopDot.Position = UDim2.new(1, -3, 0, 3)
+	shopDot.Size = UDim2.fromOffset(10, 10)
+	shopDot.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+	shopDot.BorderSizePixel = 0
+	shopDot.Visible = false
+	shopDot.ZIndex = 12
+	shopDot.Parent = btnShop
+	corner(shopDot, 99)
+	stroke(shopDot, COL.white, 1.2)
+
 	-- ===== Thanh tiếng ồn + trạng thái Mèo =====
 	local noiseBg = Instance.new("Frame")
 	noiseBg.Name = "NoiseMeter"
@@ -4430,18 +4528,37 @@ function HudController.init(remotes: ClientRemotes)
 	bigTitle.TextStrokeColor3 = COL.ink
 	bigTitle.ZIndex = 6
 
-	local toastSeq = 0
-	local function showToast(msg: string, color: Color3)
-		toastSeq += 1
-		local mySeq = toastSeq
-		toast.Text = msg
-		toast.BackgroundColor3 = color
+	type ToastItem = { msg: string, color: Color3 }
+	local toastQueue: { ToastItem } = {}
+	local toastBusy = false
+	local function pumpToast()
+		if toastBusy then
+			return
+		end
+		local item = table.remove(toastQueue, 1)
+		if not item then
+			toast.Visible = false
+			return
+		end
+		toastBusy = true
+		toast.Text = item.msg
+		toast.BackgroundColor3 = item.color
 		toast.Visible = true
-		task.delay(2.8, function()
-			if toastSeq == mySeq then
-				toast.Visible = false
-			end
+		task.delay(if #toastQueue > 0 then 1.5 else 2.6, function()
+			toastBusy = false
+			pumpToast()
 		end)
+	end
+	local function showToast(msg: string, color: Color3)
+		local last = toastQueue[#toastQueue]
+		if (last and last.msg == msg) or (toastBusy and toast.Text == msg and #toastQueue == 0) then
+			return
+		end
+		table.insert(toastQueue, { msg = msg, color = color })
+		while #toastQueue > 4 do
+			table.remove(toastQueue, 1)
+		end
+		pumpToast()
 	end
 
 	local function showBigTitle(msg: string)
@@ -4456,7 +4573,7 @@ function HudController.init(remotes: ClientRemotes)
 	end
 
 	-- ===== 3 nút hành động (cảm ứng: cột phải trên nút nhảy · PC: dock đáy) =====
-	type ActionBtn = { btn: TextButton, cd: TextLabel, key: string, color: Color3 }
+	type ActionBtn = { btn: TextButton, cdFill: Frame, cd: TextLabel, key: string, color: Color3 }
 	local actions: { ActionBtn } = {}
 	local actionDefs = {
 		{ key = "btn_grapple", color = COL.amber },
@@ -4465,14 +4582,28 @@ function HudController.init(remotes: ClientRemotes)
 	}
 	for i, def in ipairs(actionDefs) do
 		local b = mkBtn(gui, "Action" .. tostring(i), def.color, 16)
+		b.ClipsDescendants = true
 		stroke(b, COL.gold, 2)
+		local cdFill = Instance.new("Frame")
+		cdFill.Name = "CdFill"
+		cdFill.AnchorPoint = Vector2.new(0, 1)
+		cdFill.Position = UDim2.new(0, 0, 1, 0)
+		cdFill.Size = UDim2.new(1, 0, 0, 0)
+		cdFill.BackgroundColor3 = COL.ink
+		cdFill.BackgroundTransparency = 0.52
+		cdFill.BorderSizePixel = 0
+		cdFill.Visible = false
+		cdFill.ZIndex = 1
+		cdFill.Parent = b
+		corner(cdFill, 10)
 		local cd = mkLabel(b, "Cooldown", COL.white, Enum.Font.GothamBold, 20)
 		cd.Size = UDim2.fromScale(1, 1)
 		cd.BackgroundColor3 = COL.ink
-		cd.BackgroundTransparency = 0.35
+		cd.BackgroundTransparency = 0.55
+		cd.ZIndex = 2
 		cd.Visible = false
 		corner(cd, 10)
-		table.insert(actions, { btn = b, cd = cd, key = def.key, color = def.color })
+		table.insert(actions, { btn = b, cdFill = cdFill, cd = cd, key = def.key, color = def.color })
 	end
 
 	local function fireGrapple()
@@ -4662,7 +4793,90 @@ function HudController.init(remotes: ClientRemotes)
 	local mode: "none" | "shop" | "help" = "none"
 	local lastState: StatePayload? = nil
 	local narrowNow = false
+	local inTitle = true
+	local profileLoaded = false
+	local titleAngle = 0.4
+	local titleOpenedAt = os.clock()
 	local refreshState: (StatePayload) -> () = function(_st: StatePayload) end
+
+	-- ===== Title / Loading Overlay (Safe Toy-Box Lobby) =====
+	local titleOverlay = Instance.new("Frame")
+	titleOverlay.Name = "TitleOverlay"
+	titleOverlay.Size = UDim2.fromScale(1, 1)
+	titleOverlay.BackgroundColor3 = COL.panel
+	titleOverlay.BackgroundTransparency = 0.30
+	titleOverlay.BorderSizePixel = 0
+	titleOverlay.ZIndex = 60
+	titleOverlay.Parent = gui
+
+	local titleCard = Instance.new("Frame")
+	titleCard.Name = "TitleCard"
+	titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	titleCard.Position = UDim2.fromScale(0.5, 0.5)
+	titleCard.Size = UDim2.new(0.9, 0, 0, 260)
+	titleCard.BackgroundColor3 = COL.panel
+	titleCard.BackgroundTransparency = 0.08
+	titleCard.ZIndex = 61
+	titleCard.Parent = titleOverlay
+	corner(titleCard, 16)
+	stroke(titleCard, COL.gold, 2.5)
+	local tcMax = Instance.new("UISizeConstraint")
+	tcMax.MaxSize = Vector2.new(430, 272)
+	tcMax.Parent = titleCard
+
+	local lblTitleName = mkLabel(titleCard, "TitleName", COL.gold, Enum.Font.FredokaOne, 28)
+	lblTitleName.Position = UDim2.new(0, 14, 0, 20)
+	lblTitleName.Size = UDim2.new(1, -28, 0, 44)
+	lblTitleName.ZIndex = 62
+
+	local lblTitleSub = mkLabel(titleCard, "TitleSub", COL.muted, Enum.Font.GothamMedium, 15)
+	lblTitleSub.Position = UDim2.new(0, 18, 0, 72)
+	lblTitleSub.Size = UDim2.new(1, -36, 0, 46)
+	lblTitleSub.TextWrapped = true
+	lblTitleSub.ZIndex = 62
+
+	local lblTitleStatus = mkLabel(titleCard, "TitleStatus", COL.teal, Enum.Font.GothamBold, 14)
+	lblTitleStatus.Position = UDim2.new(0, 18, 0, 124)
+	lblTitleStatus.Size = UDim2.new(1, -36, 0, 24)
+	lblTitleStatus.ZIndex = 62
+
+	local btnPlay = mkBtn(titleCard, "PlayBtn", COL.green, 18)
+	btnPlay.Position = UDim2.new(0.19, 0, 0, 156)
+	btnPlay.Size = UDim2.new(0.62, 0, 0, 46)
+	btnPlay.ZIndex = 62
+
+	local btnTitleLang = mkBtn(titleCard, "TitleLangBtn", COL.slate, 14)
+	btnTitleLang.Position = UDim2.new(0.28, 0, 0, 210)
+	btnTitleLang.Size = UDim2.new(0.44, 0, 0, 38)
+	btnTitleLang.ZIndex = 62
+
+	local function refreshTitleTexts()
+		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		lblTitleName.Text = T("hud_title_name")
+		lblTitleSub.Text = T("hud_title_sub")
+		lblTitleStatus.Text = T(if ready then "hud_ready" else "hud_loading")
+		lblTitleStatus.TextColor3 = if ready then COL.gold else COL.muted
+		btnPlay.Text = T("btn_play")
+		btnPlay.BackgroundColor3 = if ready then COL.green else COL.gray
+		btnPlay.BackgroundTransparency = if ready then 0 else 0.4
+		btnTitleLang.Text = "EN / VI · " .. string.upper(lang)
+	end
+
+	local function setHudVisible(vis: boolean)
+		top.Visible = vis
+		noiseBg.Visible = vis
+		catLbl.Visible = vis
+		banner.Visible = vis
+		for _, a in ipairs(actions) do
+			a.btn.Visible = vis
+		end
+		if not vis then
+			toast.Visible = false
+			modal.Visible = false
+		end
+	end
+	setHudVisible(false)
+	refreshTitleTexts()
 
 	local function refreshStatic()
 		btnLang.Text = string.upper(lang)
@@ -4787,6 +5001,7 @@ function HudController.init(remotes: ClientRemotes)
 			place(a.btn, L.actions[i])
 		end
 		place(modal, L.modal)
+		setHudVisible(not inTitle)
 		local st = lastState
 		if st and wasNarrow ~= narrowNow then
 			refreshState(st)
@@ -4832,10 +5047,29 @@ function HudController.init(remotes: ClientRemotes)
 	-- ===== Cập nhật theo StateSync =====
 	local cdGrapple = 0
 	local cdBand = 0
+	local maxGrappleCd = GameConfig.GRAPPLE_COOLDOWN
+	local maxBandCd = GameConfig.BAND_COOLDOWN
 	local cdClock = os.clock()
+	local wpAccum = 0
 
 	refreshState = function(st: StatePayload)
 		local pd = st.playerData
+		if pd.loaded then
+			profileLoaded = true
+		end
+		local hasNotif = pd.dailyReady
+		if not hasNotif then
+			for _, q in ipairs(pd.quests) do
+				if q.progress >= q.goal and not q.claimed then
+					hasNotif = true
+					break
+				end
+			end
+		end
+		shopDot.Visible = hasNotif
+		if inTitle then
+			refreshTitleTexts()
+		end
 		local roomNm = T("hud_room_" .. st.room)
 		local cleanerSpec = GameConfig.ROOMS[st.room]
 		local cleanerNm = nameOf(lang, cleanerSpec.cleanerEn, cleanerSpec.cleanerVi)
@@ -4874,32 +5108,93 @@ function HudController.init(remotes: ClientRemotes)
 
 		cdGrapple = pd.grappleCooldown
 		cdBand = pd.bandCooldown
+		maxGrappleCd = math.max(cdGrapple, Progression.grappleCooldown(GameConfig.GRAPPLE_COOLDOWN, GameConfig.GRAPPLE_MIN_COOLDOWN, pd.upgrades.long_clip or 0))
+		maxBandCd = math.max(cdBand, Progression.bandCooldown(GameConfig.BAND_COOLDOWN, GameConfig.BAND_MIN_COOLDOWN, pd.upgrades.power_band or 0))
 		cdClock = os.clock()
+		WaypointController.update(st, lang, inTitle)
 		if mode == "shop" then
 			refreshShop(st)
 		end
 	end
 
-	btnLang.Activated:Connect(function()
+	local function exitTitle()
+		if not inTitle then
+			return
+		end
+		inTitle = false
+		titleOverlay.Visible = false
+		local cam = Workspace.CurrentCamera
+		if cam then
+			cam.CameraType = Enum.CameraType.Custom
+			local ch = plr.Character
+			local hum = if ch then ch:FindFirstChildOfClass("Humanoid") else nil
+			if hum then
+				cam.CameraSubject = hum
+			end
+		end
+		setHudVisible(true)
+		relayout()
+		remotes.enterGame:FireServer()
+		if lastState then
+			WaypointController.update(lastState, lang, false)
+		end
+	end
+
+	btnPlay.Activated:Connect(function()
+		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		if not ready then
+			return
+		end
+		Effects.playClick()
+		exitTitle()
+	end)
+
+	local function toggleLang()
 		lang = if lang == "en" then "vi" else "en"
 		Effects.playClick()
 		refreshStatic()
+		refreshTitleTexts()
 		local st = lastState
 		if st then
 			refreshState(st)
 			refreshShop(st)
 		end
 		remotes.setLanguage:FireServer(lang)
-	end)
+	end
+	btnLang.Activated:Connect(toggleLang)
+	btnTitleLang.Activated:Connect(toggleLang)
 
-	RunService.Heartbeat:Connect(function()
+	RunService.Heartbeat:Connect(function(dt: number)
+		if inTitle then
+			refreshTitleTexts()
+			local cam = Workspace.CurrentCamera
+			if cam then
+				local center = if lastState and lastState.room == "KITCHEN" then Vector3.new(300, 22, -6) else Vector3.new(0, 18, -6)
+				titleAngle += dt * 0.16
+				local camPos = center + Vector3.new(math.cos(titleAngle) * 36, 28, math.sin(titleAngle) * 36)
+				cam.CameraType = Enum.CameraType.Scriptable
+				cam.CFrame = CFrame.lookAt(camPos, center)
+			end
+		end
 		local el = os.clock() - cdClock
 		local g = math.max(0, cdGrapple - el)
 		local b = math.max(0, cdBand - el)
 		actions[1].cd.Visible = g > 0.05
+		actions[1].cdFill.Visible = g > 0.05
+		actions[1].cdFill.Size = UDim2.new(1, 0, math.clamp(g / math.max(0.1, maxGrappleCd), 0, 1), 0)
 		actions[1].cd.Text = string.format("%.1f", g)
 		actions[2].cd.Visible = b > 0.05
+		actions[2].cdFill.Visible = b > 0.05
+		actions[2].cdFill.Size = UDim2.new(1, 0, math.clamp(b / math.max(0.1, maxBandCd), 0, 1), 0)
 		actions[2].cd.Text = string.format("%.1f", b)
+		wpAccum += dt
+		if wpAccum >= 0.25 then
+			wpAccum = 0
+			local st = lastState
+			if st then
+				WaypointController.update(st, lang, inTitle)
+			end
+		end
 	end)
 
 	remotes.stateSync.OnClientEvent:Connect(function(payload: unknown)
@@ -4928,10 +5223,18 @@ function HudController.init(remotes: ClientRemotes)
 		elseif cue.kind == "flash" then
 			Effects.flash(Color3.new(1, 1, 1), cue.strength)
 		elseif cue.kind == "pounce_warn" then
-			Effects.flash(COL.red, 0.35)
-			Effects.shake(0.25, 0.3)
-			Effects.playTone(0.6, 0.4)
+			if cue.x ~= nil and cue.z ~= nil then
+				WaypointController.showPounceRing(
+					Vector3.new(cue.x :: number, cue.y or 0.4, cue.z :: number),
+					cue.radius or GameConfig.CAT_POUNCE_RADIUS,
+					GameConfig.CAT_POUNCE_TIME,
+					lang
+				)
+			end
 			if text ~= "" then
+				Effects.flash(COL.red, 0.35)
+				Effects.shake(0.25, 0.3)
+				Effects.playTone(0.6, 0.4)
 				showToast(text, COL.red)
 			end
 		elseif cue.kind == "room" then
@@ -5130,6 +5433,230 @@ function HudLayout.overlaps(a: Rect, b: Rect): boolean
 end
 
 return HudLayout
+]]></ProtectedString></Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX1300021"><Properties><string name="Name">WaypointController</string><ProtectedString name="Source"><![CDATA[--!strict
+-- src/client/WaypointController.luau
+-- Điểm đánh dấu 3D cho 4 linh kiện, Máy Phóng To và vòng cảnh báo Mèo Boss vồ
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local GameTypes = require(Shared:WaitForChild("GameTypes"))
+local Localization = require(Shared:WaitForChild("Localization"))
+
+type StatePayload = GameTypes.StatePayload
+type Lang = Localization.Lang
+
+local WaypointController = {}
+
+local cachedMap: Folder? = nil
+local partLabels: { [string]: TextLabel } = {}
+local enlargerLabels: { [string]: TextLabel } = {}
+
+local function makeBeacon(part: BasePart, name: string, offsetY: number, width: number, col: Color3): TextLabel
+	local old = part:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = name
+	bb.Size = UDim2.new(0, width, 0, 28)
+	bb.StudsOffset = Vector3.new(0, offsetY, 0)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 240
+	bb.Enabled = false
+	bb.Parent = part
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	lbl.BackgroundTransparency = 0.2
+	lbl.TextColor3 = col
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextScaled = true
+	lbl.Text = ""
+	lbl.Parent = bb
+
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 6)
+	c.Parent = lbl
+	local s = Instance.new("UIStroke")
+	s.Color = col
+	s.Thickness = 1.5
+	s.Parent = lbl
+	local tc = Instance.new("UITextSizeConstraint")
+	tc.MinTextSize = 8
+	tc.MaxTextSize = 13
+	tc.Parent = lbl
+	return lbl
+end
+
+local function ensureAttached(folder: Folder)
+	if cachedMap ~= folder then
+		cachedMap = folder
+		partLabels = {}
+		enlargerLabels = {}
+		for _, d in ipairs(folder:GetDescendants()) do
+			if d:IsA("BasePart") then
+				if string.sub(d.Name, 1, 5) == "Part_" then
+					local pid = string.sub(d.Name, 6)
+					partLabels[pid] = makeBeacon(d, "WpPart", 3.6, 136, d.Color)
+				elseif d.Name == "EnlargerMachine" or d.Name == "EnlargerMachine_K" then
+					enlargerLabels[d.Name] = makeBeacon(d, "WpEnlarger", 5.8, 160, Color3.fromRGB(56, 189, 248))
+				end
+			end
+		end
+	end
+end
+
+local function setBeaconState(lbl: TextLabel?, visible: boolean, text: string?, color: Color3?)
+	if not lbl or lbl.Parent == nil then
+		return
+	end
+	local bb = lbl.Parent
+	if bb and bb:IsA("BillboardGui") then
+		bb.Enabled = visible
+	end
+	if visible and text then
+		lbl.Text = text
+	end
+	if color then
+		lbl.TextColor3 = color
+		local st = lbl:FindFirstChildOfClass("UIStroke")
+		if st then
+			st.Color = color
+		end
+	end
+end
+
+local function getMyPos(): Vector3?
+	local char = Players.LocalPlayer.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if hrp and hrp:IsA("BasePart") then
+		return hrp.Position
+	end
+	return nil
+end
+
+local function withDist(lbl: TextLabel?, text: string, myPos: Vector3?): string
+	if not (lbl and myPos) then
+		return text
+	end
+	local bb = lbl.Parent
+	local part = if bb then bb.Parent else nil
+	if part and part:IsA("BasePart") then
+		local dist = math.floor((part.Position - myPos).Magnitude + 0.5)
+		return text .. " · " .. tostring(dist) .. "m"
+	end
+	return text
+end
+
+function WaypointController.update(st: StatePayload, lang: Lang, hidden: boolean)
+	local folder = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
+	if not (folder and folder:IsA("Folder")) then
+		return
+	end
+	ensureAttached(folder)
+
+	if hidden then
+		for _, lbl in pairs(partLabels) do
+			setBeaconState(lbl, false, nil, nil)
+		end
+		for _, lbl in pairs(enlargerLabels) do
+			setBeaconState(lbl, false, nil, nil)
+		end
+		return
+	end
+
+	local myPos = getMyPos()
+	local visibleParts: { [string]: boolean } = {}
+	for _, p in ipairs(st.parts) do
+		if not p.collected then
+			visibleParts[p.id] = true
+			local lbl = partLabels[p.id]
+			if lbl then
+				local pName = if lang == "vi" then p.nameVi else p.nameEn
+				local col = if lbl.Parent and lbl.Parent.Parent and lbl.Parent.Parent:IsA("BasePart")
+					then (lbl.Parent.Parent :: BasePart).Color
+					else Color3.fromRGB(250, 204, 21)
+				setBeaconState(lbl, true, withDist(lbl, pName, myPos), col)
+			end
+		end
+	end
+	for pid, lbl in pairs(partLabels) do
+		if not visibleParts[pid] then
+			setBeaconState(lbl, false, nil, nil)
+		end
+	end
+
+	local activeMachine = GameConfig.ROOMS[st.room].machine
+	local ready = st.collectedCount >= st.totalParts
+	for mName, lbl in pairs(enlargerLabels) do
+		if mName == activeMachine then
+			local txt = if ready
+				then Localization.t(lang, "hud_wp_enlarger_ready")
+				else Localization.fmt(lang, "hud_wp_enlarger", { st.collectedCount, st.totalParts })
+			local col = if ready then Color3.fromRGB(250, 204, 21) else Color3.fromRGB(56, 189, 248)
+			setBeaconState(lbl, true, withDist(lbl, txt, myPos), col)
+		else
+			setBeaconState(lbl, false, nil, nil)
+		end
+	end
+end
+
+function WaypointController.showPounceRing(pos: Vector3, radius: number, duration: number, lang: Lang)
+	local outer = Instance.new("Part")
+	outer.Name = "CatPounceOuter"
+	outer.Shape = Enum.PartType.Cylinder
+	outer.Size = Vector3.new(0.2, radius * 2, radius * 2)
+	outer.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+	outer.Color = Color3.fromRGB(239, 68, 68)
+	outer.Material = Enum.Material.Neon
+	outer.Transparency = 0.45
+	outer.Anchored = true
+	outer.CanCollide = false
+	outer.CanQuery = false
+	outer.CanTouch = false
+	outer.Parent = Workspace
+
+	local lbl = makeBeacon(outer, "WpPounce", 4.0, 148, Color3.fromRGB(248, 113, 113))
+	setBeaconState(lbl, true, Localization.t(lang, "hud_wp_pounce"), Color3.fromRGB(248, 113, 113))
+
+	local inner = Instance.new("Part")
+	inner.Name = "CatPounceInner"
+	inner.Shape = Enum.PartType.Cylinder
+	inner.Size = Vector3.new(0.28, 0.5, 0.5)
+	inner.CFrame = CFrame.new(pos + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	inner.Color = Color3.fromRGB(248, 113, 113)
+	inner.Material = Enum.Material.Neon
+	inner.Transparency = 0.25
+	inner.Anchored = true
+	inner.CanCollide = false
+	inner.CanQuery = false
+	inner.CanTouch = false
+	inner.Parent = Workspace
+
+	local dur = math.max(0.15, duration)
+	TweenService:Create(inner, TweenInfo.new(dur, Enum.EasingStyle.Linear), {
+		Size = Vector3.new(0.28, radius * 2, radius * 2),
+	}):Play()
+
+	task.delay(dur + 0.25, function()
+		if outer.Parent then
+			outer:Destroy()
+		end
+		if inner.Parent then
+			inner:Destroy()
+		end
+	end)
+end
+
+return WaypointController
 ]]></ProtectedString></Properties>
     </Item>
     </Item>

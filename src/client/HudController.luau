@@ -10,15 +10,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
+local Progression = require(Shared:WaitForChild("Progression"))
 
 local Effects = require(script.Parent:WaitForChild("EffectsAndAudioController"))
 local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
+local WaypointController = require(script.Parent:WaitForChild("WaypointController"))
 
 type StatePayload = GameTypes.StatePayload
 type FxCue = GameTypes.FxCue
@@ -29,6 +32,7 @@ export type ClientRemotes = {
 	grappleHook: RemoteEvent,
 	fireRubberband: RemoteEvent,
 	collectPart: RemoteEvent,
+	enterGame: RemoteEvent,
 	shopAction: RemoteEvent,
 	monetizeRequest: RemoteEvent,
 	setLanguage: RemoteEvent,
@@ -189,6 +193,19 @@ function HudController.init(remotes: ClientRemotes)
 	local btnShop = mkBtn(top, "ShopBtn", COL.green, 15)
 	local topBtns = { btnLang, btnSfx, btnHelp, btnShop }
 
+	local shopDot = Instance.new("Frame")
+	shopDot.Name = "RedDot"
+	shopDot.AnchorPoint = Vector2.new(1, 0)
+	shopDot.Position = UDim2.new(1, -3, 0, 3)
+	shopDot.Size = UDim2.fromOffset(10, 10)
+	shopDot.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+	shopDot.BorderSizePixel = 0
+	shopDot.Visible = false
+	shopDot.ZIndex = 12
+	shopDot.Parent = btnShop
+	corner(shopDot, 99)
+	stroke(shopDot, COL.white, 1.2)
+
 	-- ===== Thanh tiếng ồn + trạng thái Mèo =====
 	local noiseBg = Instance.new("Frame")
 	noiseBg.Name = "NoiseMeter"
@@ -231,18 +248,37 @@ function HudController.init(remotes: ClientRemotes)
 	bigTitle.TextStrokeColor3 = COL.ink
 	bigTitle.ZIndex = 6
 
-	local toastSeq = 0
-	local function showToast(msg: string, color: Color3)
-		toastSeq += 1
-		local mySeq = toastSeq
-		toast.Text = msg
-		toast.BackgroundColor3 = color
+	type ToastItem = { msg: string, color: Color3 }
+	local toastQueue: { ToastItem } = {}
+	local toastBusy = false
+	local function pumpToast()
+		if toastBusy then
+			return
+		end
+		local item = table.remove(toastQueue, 1)
+		if not item then
+			toast.Visible = false
+			return
+		end
+		toastBusy = true
+		toast.Text = item.msg
+		toast.BackgroundColor3 = item.color
 		toast.Visible = true
-		task.delay(2.8, function()
-			if toastSeq == mySeq then
-				toast.Visible = false
-			end
+		task.delay(if #toastQueue > 0 then 1.5 else 2.6, function()
+			toastBusy = false
+			pumpToast()
 		end)
+	end
+	local function showToast(msg: string, color: Color3)
+		local last = toastQueue[#toastQueue]
+		if (last and last.msg == msg) or (toastBusy and toast.Text == msg and #toastQueue == 0) then
+			return
+		end
+		table.insert(toastQueue, { msg = msg, color = color })
+		while #toastQueue > 4 do
+			table.remove(toastQueue, 1)
+		end
+		pumpToast()
 	end
 
 	local function showBigTitle(msg: string)
@@ -257,7 +293,7 @@ function HudController.init(remotes: ClientRemotes)
 	end
 
 	-- ===== 3 nút hành động (cảm ứng: cột phải trên nút nhảy · PC: dock đáy) =====
-	type ActionBtn = { btn: TextButton, cd: TextLabel, key: string, color: Color3 }
+	type ActionBtn = { btn: TextButton, cdFill: Frame, cd: TextLabel, key: string, color: Color3 }
 	local actions: { ActionBtn } = {}
 	local actionDefs = {
 		{ key = "btn_grapple", color = COL.amber },
@@ -266,14 +302,28 @@ function HudController.init(remotes: ClientRemotes)
 	}
 	for i, def in ipairs(actionDefs) do
 		local b = mkBtn(gui, "Action" .. tostring(i), def.color, 16)
+		b.ClipsDescendants = true
 		stroke(b, COL.gold, 2)
+		local cdFill = Instance.new("Frame")
+		cdFill.Name = "CdFill"
+		cdFill.AnchorPoint = Vector2.new(0, 1)
+		cdFill.Position = UDim2.new(0, 0, 1, 0)
+		cdFill.Size = UDim2.new(1, 0, 0, 0)
+		cdFill.BackgroundColor3 = COL.ink
+		cdFill.BackgroundTransparency = 0.52
+		cdFill.BorderSizePixel = 0
+		cdFill.Visible = false
+		cdFill.ZIndex = 1
+		cdFill.Parent = b
+		corner(cdFill, 10)
 		local cd = mkLabel(b, "Cooldown", COL.white, Enum.Font.GothamBold, 20)
 		cd.Size = UDim2.fromScale(1, 1)
 		cd.BackgroundColor3 = COL.ink
-		cd.BackgroundTransparency = 0.35
+		cd.BackgroundTransparency = 0.55
+		cd.ZIndex = 2
 		cd.Visible = false
 		corner(cd, 10)
-		table.insert(actions, { btn = b, cd = cd, key = def.key, color = def.color })
+		table.insert(actions, { btn = b, cdFill = cdFill, cd = cd, key = def.key, color = def.color })
 	end
 
 	local function fireGrapple()
@@ -463,7 +513,90 @@ function HudController.init(remotes: ClientRemotes)
 	local mode: "none" | "shop" | "help" = "none"
 	local lastState: StatePayload? = nil
 	local narrowNow = false
+	local inTitle = true
+	local profileLoaded = false
+	local titleAngle = 0.4
+	local titleOpenedAt = os.clock()
 	local refreshState: (StatePayload) -> () = function(_st: StatePayload) end
+
+	-- ===== Title / Loading Overlay (Safe Toy-Box Lobby) =====
+	local titleOverlay = Instance.new("Frame")
+	titleOverlay.Name = "TitleOverlay"
+	titleOverlay.Size = UDim2.fromScale(1, 1)
+	titleOverlay.BackgroundColor3 = COL.panel
+	titleOverlay.BackgroundTransparency = 0.30
+	titleOverlay.BorderSizePixel = 0
+	titleOverlay.ZIndex = 60
+	titleOverlay.Parent = gui
+
+	local titleCard = Instance.new("Frame")
+	titleCard.Name = "TitleCard"
+	titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	titleCard.Position = UDim2.fromScale(0.5, 0.5)
+	titleCard.Size = UDim2.new(0.9, 0, 0, 260)
+	titleCard.BackgroundColor3 = COL.panel
+	titleCard.BackgroundTransparency = 0.08
+	titleCard.ZIndex = 61
+	titleCard.Parent = titleOverlay
+	corner(titleCard, 16)
+	stroke(titleCard, COL.gold, 2.5)
+	local tcMax = Instance.new("UISizeConstraint")
+	tcMax.MaxSize = Vector2.new(430, 272)
+	tcMax.Parent = titleCard
+
+	local lblTitleName = mkLabel(titleCard, "TitleName", COL.gold, Enum.Font.FredokaOne, 28)
+	lblTitleName.Position = UDim2.new(0, 14, 0, 20)
+	lblTitleName.Size = UDim2.new(1, -28, 0, 44)
+	lblTitleName.ZIndex = 62
+
+	local lblTitleSub = mkLabel(titleCard, "TitleSub", COL.muted, Enum.Font.GothamMedium, 15)
+	lblTitleSub.Position = UDim2.new(0, 18, 0, 72)
+	lblTitleSub.Size = UDim2.new(1, -36, 0, 46)
+	lblTitleSub.TextWrapped = true
+	lblTitleSub.ZIndex = 62
+
+	local lblTitleStatus = mkLabel(titleCard, "TitleStatus", COL.teal, Enum.Font.GothamBold, 14)
+	lblTitleStatus.Position = UDim2.new(0, 18, 0, 124)
+	lblTitleStatus.Size = UDim2.new(1, -36, 0, 24)
+	lblTitleStatus.ZIndex = 62
+
+	local btnPlay = mkBtn(titleCard, "PlayBtn", COL.green, 18)
+	btnPlay.Position = UDim2.new(0.19, 0, 0, 156)
+	btnPlay.Size = UDim2.new(0.62, 0, 0, 46)
+	btnPlay.ZIndex = 62
+
+	local btnTitleLang = mkBtn(titleCard, "TitleLangBtn", COL.slate, 14)
+	btnTitleLang.Position = UDim2.new(0.28, 0, 0, 210)
+	btnTitleLang.Size = UDim2.new(0.44, 0, 0, 38)
+	btnTitleLang.ZIndex = 62
+
+	local function refreshTitleTexts()
+		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		lblTitleName.Text = T("hud_title_name")
+		lblTitleSub.Text = T("hud_title_sub")
+		lblTitleStatus.Text = T(if ready then "hud_ready" else "hud_loading")
+		lblTitleStatus.TextColor3 = if ready then COL.gold else COL.muted
+		btnPlay.Text = T("btn_play")
+		btnPlay.BackgroundColor3 = if ready then COL.green else COL.gray
+		btnPlay.BackgroundTransparency = if ready then 0 else 0.4
+		btnTitleLang.Text = "EN / VI · " .. string.upper(lang)
+	end
+
+	local function setHudVisible(vis: boolean)
+		top.Visible = vis
+		noiseBg.Visible = vis
+		catLbl.Visible = vis
+		banner.Visible = vis
+		for _, a in ipairs(actions) do
+			a.btn.Visible = vis
+		end
+		if not vis then
+			toast.Visible = false
+			modal.Visible = false
+		end
+	end
+	setHudVisible(false)
+	refreshTitleTexts()
 
 	local function refreshStatic()
 		btnLang.Text = string.upper(lang)
@@ -588,6 +721,7 @@ function HudController.init(remotes: ClientRemotes)
 			place(a.btn, L.actions[i])
 		end
 		place(modal, L.modal)
+		setHudVisible(not inTitle)
 		local st = lastState
 		if st and wasNarrow ~= narrowNow then
 			refreshState(st)
@@ -633,10 +767,29 @@ function HudController.init(remotes: ClientRemotes)
 	-- ===== Cập nhật theo StateSync =====
 	local cdGrapple = 0
 	local cdBand = 0
+	local maxGrappleCd = GameConfig.GRAPPLE_COOLDOWN
+	local maxBandCd = GameConfig.BAND_COOLDOWN
 	local cdClock = os.clock()
+	local wpAccum = 0
 
 	refreshState = function(st: StatePayload)
 		local pd = st.playerData
+		if pd.loaded then
+			profileLoaded = true
+		end
+		local hasNotif = pd.dailyReady
+		if not hasNotif then
+			for _, q in ipairs(pd.quests) do
+				if q.progress >= q.goal and not q.claimed then
+					hasNotif = true
+					break
+				end
+			end
+		end
+		shopDot.Visible = hasNotif
+		if inTitle then
+			refreshTitleTexts()
+		end
 		local roomNm = T("hud_room_" .. st.room)
 		local cleanerSpec = GameConfig.ROOMS[st.room]
 		local cleanerNm = nameOf(lang, cleanerSpec.cleanerEn, cleanerSpec.cleanerVi)
@@ -675,32 +828,93 @@ function HudController.init(remotes: ClientRemotes)
 
 		cdGrapple = pd.grappleCooldown
 		cdBand = pd.bandCooldown
+		maxGrappleCd = math.max(cdGrapple, Progression.grappleCooldown(GameConfig.GRAPPLE_COOLDOWN, GameConfig.GRAPPLE_MIN_COOLDOWN, pd.upgrades.long_clip or 0))
+		maxBandCd = math.max(cdBand, Progression.bandCooldown(GameConfig.BAND_COOLDOWN, GameConfig.BAND_MIN_COOLDOWN, pd.upgrades.power_band or 0))
 		cdClock = os.clock()
+		WaypointController.update(st, lang, inTitle)
 		if mode == "shop" then
 			refreshShop(st)
 		end
 	end
 
-	btnLang.Activated:Connect(function()
+	local function exitTitle()
+		if not inTitle then
+			return
+		end
+		inTitle = false
+		titleOverlay.Visible = false
+		local cam = Workspace.CurrentCamera
+		if cam then
+			cam.CameraType = Enum.CameraType.Custom
+			local ch = plr.Character
+			local hum = if ch then ch:FindFirstChildOfClass("Humanoid") else nil
+			if hum then
+				cam.CameraSubject = hum
+			end
+		end
+		setHudVisible(true)
+		relayout()
+		remotes.enterGame:FireServer()
+		if lastState then
+			WaypointController.update(lastState, lang, false)
+		end
+	end
+
+	btnPlay.Activated:Connect(function()
+		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		if not ready then
+			return
+		end
+		Effects.playClick()
+		exitTitle()
+	end)
+
+	local function toggleLang()
 		lang = if lang == "en" then "vi" else "en"
 		Effects.playClick()
 		refreshStatic()
+		refreshTitleTexts()
 		local st = lastState
 		if st then
 			refreshState(st)
 			refreshShop(st)
 		end
 		remotes.setLanguage:FireServer(lang)
-	end)
+	end
+	btnLang.Activated:Connect(toggleLang)
+	btnTitleLang.Activated:Connect(toggleLang)
 
-	RunService.Heartbeat:Connect(function()
+	RunService.Heartbeat:Connect(function(dt: number)
+		if inTitle then
+			refreshTitleTexts()
+			local cam = Workspace.CurrentCamera
+			if cam then
+				local center = if lastState and lastState.room == "KITCHEN" then Vector3.new(300, 22, -6) else Vector3.new(0, 18, -6)
+				titleAngle += dt * 0.16
+				local camPos = center + Vector3.new(math.cos(titleAngle) * 36, 28, math.sin(titleAngle) * 36)
+				cam.CameraType = Enum.CameraType.Scriptable
+				cam.CFrame = CFrame.lookAt(camPos, center)
+			end
+		end
 		local el = os.clock() - cdClock
 		local g = math.max(0, cdGrapple - el)
 		local b = math.max(0, cdBand - el)
 		actions[1].cd.Visible = g > 0.05
+		actions[1].cdFill.Visible = g > 0.05
+		actions[1].cdFill.Size = UDim2.new(1, 0, math.clamp(g / math.max(0.1, maxGrappleCd), 0, 1), 0)
 		actions[1].cd.Text = string.format("%.1f", g)
 		actions[2].cd.Visible = b > 0.05
+		actions[2].cdFill.Visible = b > 0.05
+		actions[2].cdFill.Size = UDim2.new(1, 0, math.clamp(b / math.max(0.1, maxBandCd), 0, 1), 0)
 		actions[2].cd.Text = string.format("%.1f", b)
+		wpAccum += dt
+		if wpAccum >= 0.25 then
+			wpAccum = 0
+			local st = lastState
+			if st then
+				WaypointController.update(st, lang, inTitle)
+			end
+		end
 	end)
 
 	remotes.stateSync.OnClientEvent:Connect(function(payload: unknown)
@@ -729,10 +943,18 @@ function HudController.init(remotes: ClientRemotes)
 		elseif cue.kind == "flash" then
 			Effects.flash(Color3.new(1, 1, 1), cue.strength)
 		elseif cue.kind == "pounce_warn" then
-			Effects.flash(COL.red, 0.35)
-			Effects.shake(0.25, 0.3)
-			Effects.playTone(0.6, 0.4)
+			if cue.x ~= nil and cue.z ~= nil then
+				WaypointController.showPounceRing(
+					Vector3.new(cue.x :: number, cue.y or 0.4, cue.z :: number),
+					cue.radius or GameConfig.CAT_POUNCE_RADIUS,
+					GameConfig.CAT_POUNCE_TIME,
+					lang
+				)
+			end
 			if text ~= "" then
+				Effects.flash(COL.red, 0.35)
+				Effects.shake(0.25, 0.3)
+				Effects.playTone(0.6, 0.4)
 				showToast(text, COL.red)
 			end
 		elseif cue.kind == "room" then

@@ -50,6 +50,7 @@ type PState = {
 	stoveMsgCd: number,
 	lastVy: number,
 	rulerStart: number,
+	inLobby: boolean,
 }
 
 type KeyInfo = { part: BasePart, base: CFrame, cd: number }
@@ -221,12 +222,12 @@ local function notifyAllWith(build: (lang: Lang) -> string)
 	end
 end
 
-local function fxText(plr: Player, kind: GameTypes.FxKind, strength: number, textEn: string, textVi: string)
+local function fxText(plr: Player, kind: GameTypes.FxKind, strength: number, textEn: string, textVi: string, x: number?, y: number?, z: number?, radius: number?)
 	local r = remotesRef
 	if not r then
 		return
 	end
-	local cue: FxCue = { kind = kind, strength = strength, textEn = textEn, textVi = textVi }
+	local cue: FxCue = { kind = kind, strength = strength, textEn = textEn, textVi = textVi, x = x, y = y, z = z, radius = radius }
 	r.fxCue:FireClient(plr, cue)
 end
 
@@ -312,6 +313,10 @@ local function syncPlayer(plr: Player)
 		catState = if brain then brain.state else "PATROL",
 		catTargetUserId = if brain then brain.targetId else 0,
 		catDistractedSec = if brain then math.ceil(brain.distractSec) else 0,
+		catPounceActive = brain ~= nil and brain.state == "POUNCE",
+		catPounceX = if brain then brain.target.x else 0,
+		catPounceY = if brain then brain.target.y else 0,
+		catPounceZ = if brain then brain.target.z else 0,
 		goldButtonsLeft = goldLeft(),
 		parts = parts,
 		playerData = {
@@ -329,6 +334,8 @@ local function syncPlayer(plr: Player)
 			achievements = prof.achievements,
 			dailyReady = DataProfileService.dailyReady(plr),
 			streak = prof.streak,
+			loaded = DataProfileService.isLoaded(plr),
+			inLobby = st.inLobby,
 		},
 		bannerEn = bannerFn("en"),
 		bannerVi = bannerFn("vi"),
@@ -389,7 +396,7 @@ end
 ---------------------------------------------------------------- tiếng ồn → mèo
 local function makeNoise(plr: Player, pos: Vector3, loud: number, soft: boolean)
 	local st = pstate[plr.UserId]
-	if not st then
+	if not st or st.inLobby then
 		return
 	end
 	local l = loud
@@ -458,6 +465,10 @@ local function switchRoom(nextRoom: RoomId)
 	end
 	local pad = spawnPos(room)
 	for i, plr in ipairs(Players:GetPlayers()) do
+		local st = pstate[plr.UserId]
+		if st and st.inLobby then
+			continue
+		end
 		local char = plr.Character
 		if char then
 			pcall(function()
@@ -489,6 +500,10 @@ local function doEscape()
 	end
 	local wasKitchen = room == "KITCHEN"
 	for _, plr in ipairs(Players:GetPlayers()) do
+		local st = pstate[plr.UserId]
+		if st and st.inLobby then
+			continue
+		end
 		local char = plr.Character
 		if char then
 			pcall(function()
@@ -672,9 +687,24 @@ function ToyRoomSurvivalService.onCharacterAdded(plr: Player)
 		hum.JumpHeight = GameConfig.JUMP_HEIGHT
 	end
 	ToyRoomSurvivalService.applyBackpack(plr)
-	if room ~= "BEDROOM" then
+	if st and st.inLobby then
+		teleportPlayer(plr, Vector3.new(-46, 11.7, 6))
+	elseif room ~= "BEDROOM" then
 		teleportPlayer(plr, spawnPos(room))
 	end
+end
+
+function ToyRoomSurvivalService.handleEnterGame(plr: Player)
+	local st = pstate[plr.UserId]
+	if not st or not st.inLobby then
+		return
+	end
+	st.inLobby = false
+	st.hp = GameConfig.STARTING_HP
+	local idx = table.find(Players:GetPlayers(), plr) or 1
+	local offset = Vector3.new((idx - 1) % 2 * 4 - 2, 0, math.floor((idx - 1) / 2) * 4)
+	teleportPlayer(plr, spawnPos(room) + offset)
+	syncPlayer(plr)
 end
 
 function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
@@ -692,6 +722,7 @@ function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
 		stoveMsgCd = 0,
 		lastVy = 0,
 		rulerStart = 0,
+		inLobby = true,
 	}
 	if plr.Character then
 		ToyRoomSurvivalService.onCharacterAdded(plr)
@@ -914,16 +945,30 @@ local function updateCat(dt: number)
 	end
 	for _, e in ipairs(CatBrain.step(brain, dt, track)) do
 		if e.kind == "pounce_start" then
-			local target = Players:GetPlayerByUserId(e.targetId)
-			if target then
-				fxText(target, "pounce_warn", 1, Localization.t("en", "msg_pounce_warn"), Localization.t("vi", "msg_pounce_warn"))
+			local landY = brain.zone.floorY + 0.15
+			for _, plr in ipairs(Players:GetPlayers()) do
+				local st = pstate[plr.UserId]
+				if st and not st.inLobby then
+					local isTgt = plr.UserId == e.targetId
+					fxText(
+						plr,
+						"pounce_warn",
+						1,
+						if isTgt then Localization.t("en", "msg_pounce_warn") else "",
+						if isTgt then Localization.t("vi", "msg_pounce_warn") else "",
+						e.x,
+						landY,
+						e.z,
+						GameConfig.CAT_POUNCE_RADIUS
+					)
+				end
 			end
 		elseif e.kind == "pounce_land" then
 			local land = Vector3.new(e.x, e.y, e.z)
 			for _, plr in ipairs(Players:GetPlayers()) do
 				local hrp = hrpOf(plr)
 				local st = pstate[plr.UserId]
-				if hrp and st then
+				if hrp and st and not st.inLobby then
 					local d = hrp.Position - land
 					local flatD = Vector3.new(d.X, d.Y * 0.5, d.Z).Magnitude
 					if flatD <= GameConfig.CAT_POUNCE_RADIUS and st.catHitCd <= 0 then
@@ -945,7 +990,7 @@ local function updateCat(dt: number)
 		for _, plr in ipairs(Players:GetPlayers()) do
 			local hrp = hrpOf(plr)
 			local st = pstate[plr.UserId]
-			if hrp and st and st.catHitCd <= 0 then
+			if hrp and st and not st.inLobby and st.catHitCd <= 0 then
 				local d = hrp.Position - v3(brain.pos)
 				if Vector3.new(d.X, 0, d.Z).Magnitude < GameConfig.CAT_TOUCH_RADIUS and math.abs(d.Y) < 8 then
 					st.catHitCd = 1.5
@@ -1014,7 +1059,7 @@ local function updateCleaner(dt: number)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local hrp = hrpOf(plr)
 		local st = pstate[plr.UserId]
-		if hrp and st and hrp.Position.Y < floorY + 8 then
+		if hrp and st and not st.inLobby and hrp.Position.Y < floorY + 8 then
 			local diff = Vector3.new(pos.X - hrp.Position.X, 0, pos.Z - hrp.Position.Z)
 			local d = diff.Magnitude
 			if d < GameConfig.VACUUM_SUCK_RADIUS and st.suckCd <= 0 then
@@ -1056,7 +1101,7 @@ local function updateStove(dt: number)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local hrp = hrpOf(plr)
 		local st = pstate[plr.UserId]
-		if hrp and st then
+		if hrp and st and not st.inLobby then
 			for _, b in ipairs(burners) do
 				if inZone(b.zone, hrp.Position) then
 					st.hp -= GameConfig.STOVE_DPS * dt
@@ -1110,10 +1155,14 @@ local function updatePlayers(dt: number)
 	local rulerTop = zoneOf("Zone_RulerTop")
 	local rulerBottom = zoneOf("Zone_RulerBottom")
 	local rulerPath = zoneOf("Zone_RulerPath")
+	local safeLobby = zoneOf("Zone_SafeLobby")
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local st = pstate[plr.UserId]
 		local hrp = hrpOf(plr)
 		if st and hrp then
+			if st.inLobby and safeLobby and not inZone(safeLobby, hrp.Position) then
+				st.inLobby = false
+			end
 			st.grappleCd = math.max(0, st.grappleCd - dt)
 			st.bandCd = math.max(0, st.bandCd - dt)
 			st.catHitCd = math.max(0, st.catHitCd - dt)

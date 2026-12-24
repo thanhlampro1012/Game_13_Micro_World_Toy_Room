@@ -37,6 +37,8 @@ export type PlayerSnapshot = {
 	achievements: { [string]: boolean },
 	dailyReady: boolean,
 	streak: number,
+	loaded: boolean,
+	inLobby: boolean,
 }
 
 export type StatePayload = {
@@ -50,6 +52,10 @@ export type StatePayload = {
 	catState: CatState,
 	catTargetUserId: number,
 	catDistractedSec: number,
+	catPounceActive: boolean,
+	catPounceX: number,
+	catPounceY: number,
+	catPounceZ: number,
 	goldButtonsLeft: number,
 	parts: { PartItemState },
 	playerData: PlayerSnapshot,
@@ -64,6 +70,10 @@ export type FxCue = {
 	strength: number,
 	textEn: string,
 	textVi: string,
+	x: number?,
+	y: number?,
+	z: number?,
+	radius: number?,
 }
 
 return {}

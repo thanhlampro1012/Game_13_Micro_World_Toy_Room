@@ -34,6 +34,7 @@ REQUIRED_FILES = [
     "src/server/MonetizationService.luau", "src/server/ToyRoomSurvivalService.luau", "src/server/init.server.luau",
     "src/server/CatBrain.luau", "src/server/GrappleMath.luau", "src/server/MovementValidator.luau",
     "src/client/EffectsAndAudioController.luau", "src/client/HudController.luau", "src/client/HudLayout.luau",
+    "src/client/WaypointController.luau",
     "src/client/init.client.luau",
     "tests/run.luau",
     "tools/build_roblox_artifacts.py", "tools/verify_project.py", "tools/map_data.py", "tools/map_checks.py",

@@ -16,9 +16,13 @@ jobs:
           python-version: "3.13"
 
       - name: Install rokit (rojo + selene)
-        uses: rojo-rbx/rokit@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.sh | bash
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+          "$HOME/.rokit/bin/rokit" install --no-trust-check
 
       - name: Install Lune & luau-lsp
         shell: bash

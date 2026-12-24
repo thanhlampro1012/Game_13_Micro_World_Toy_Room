@@ -34,6 +34,7 @@ end
 local grappleR = mkR(RemoteNames.GRAPPLE_HOOK)
 local bandR = mkR(RemoteNames.FIRE_RUBBERBAND)
 local collectR = mkR(RemoteNames.COLLECT_PART)
+local enterGameR = mkR(RemoteNames.ENTER_GAME)
 local shopR = mkR(RemoteNames.SHOP_ACTION)
 local monR = mkR(RemoteNames.MONETIZE_REQUEST)
 local langR = mkR(RemoteNames.SET_LANGUAGE)
@@ -131,6 +132,12 @@ end)
 collectR.OnServerEvent:Connect(function(plr: Player)
 	if SecurityGuard.checkRateLimit(plr, "collect", 0.25, 5) then
 		ToyRoomSurvivalService.handleCollectOrBuild(plr)
+	end
+end)
+
+enterGameR.OnServerEvent:Connect(function(plr: Player)
+	if SecurityGuard.checkRateLimit(plr, "enter", 0.5, 3) then
+		ToyRoomSurvivalService.handleEnterGame(plr)
 	end
 end)
 
