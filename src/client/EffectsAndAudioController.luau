@@ -10,6 +10,10 @@ local TweenService = game:GetService("TweenService")
 local EffectsAndAudioController = {}
 
 local sfxEnabled = true
+local sfxVolume = 0.45
+local bgmVolume = 0.22
+local reduceMotion = false
+local bgmSound: Sound? = nil
 local flashFrame: Frame? = nil
 local shakeLeft = 0
 local shakeTotal = 0
@@ -20,7 +24,47 @@ local SOUNDS = {
 	ping = "rbxasset://sounds/electronicpingshort.wav",
 	swoosh = "rbxasset://sounds/swoosh.wav",
 	click = "rbxasset://sounds/button.wav",
+	bgm = "rbxasset://sounds/uuhhh.mp3",
 }
+
+local function syncBgm()
+	local snd = bgmSound
+	if bgmVolume <= 0.01 then
+		if snd then
+			snd.Volume = 0
+			if snd.IsPlaying then
+				snd:Stop()
+			end
+		end
+		return
+	end
+	if not snd or snd.Parent == nil then
+		local ok, created = pcall(function(): Sound
+			local s = Instance.new("Sound")
+			s.Name = "ToyRoomAmbientBGM"
+			s.SoundId = SOUNDS.bgm
+			s.Looped = true
+			s.PlaybackSpeed = 0.55
+			s.Volume = bgmVolume * 0.25
+			s.Parent = SoundService
+			return s
+		end)
+		if ok then
+			local createdSnd = created :: Sound
+			bgmSound = createdSnd
+			snd = createdSnd
+		end
+	end
+	if snd then
+		local active = snd :: Sound
+		active.Volume = bgmVolume * 0.25
+		if not active.IsPlaying then
+			pcall(function()
+				active:Play()
+			end)
+		end
+	end
+end
 
 function EffectsAndAudioController.setSfxEnabled(enabled: boolean)
 	sfxEnabled = enabled
@@ -30,14 +74,43 @@ function EffectsAndAudioController.isSfxEnabled(): boolean
 	return sfxEnabled
 end
 
+function EffectsAndAudioController.setSfxVolume(v: number)
+	sfxVolume = math.clamp(v, 0, 1)
+end
+
+function EffectsAndAudioController.getSfxVolume(): number
+	return sfxVolume
+end
+
+function EffectsAndAudioController.setBgmVolume(v: number)
+	bgmVolume = math.clamp(v, 0, 0.75)
+	syncBgm()
+end
+
+function EffectsAndAudioController.getBgmVolume(): number
+	return bgmVolume
+end
+
+function EffectsAndAudioController.setReduceMotion(on: boolean)
+	reduceMotion = on
+	if on then
+		shakeLeft = 0
+		shakeStrength = 0
+	end
+end
+
+function EffectsAndAudioController.isReduceMotion(): boolean
+	return reduceMotion
+end
+
 local function play(id: string, pitch: number, volume: number)
-	if not sfxEnabled then
+	if not sfxEnabled or sfxVolume <= 0.01 then
 		return
 	end
 	local s = Instance.new("Sound")
 	s.SoundId = id
 	s.PlaybackSpeed = math.clamp(pitch, 0.5, 2.0)
-	s.Volume = math.clamp(volume, 0.05, 0.6)
+	s.Volume = math.clamp(volume * (sfxVolume / 0.45), 0.03, 0.85)
 	s.Parent = SoundService
 	s.Ended:Once(function()
 		s:Destroy()
@@ -90,7 +163,8 @@ function EffectsAndAudioController.flash(color: Color3, strength: number)
 		return
 	end
 	f.BackgroundColor3 = color
-	f.BackgroundTransparency = 1 - math.clamp(strength, 0.05, 0.7)
+	local eff = if reduceMotion then strength * 0.25 else strength
+	f.BackgroundTransparency = 1 - math.clamp(eff, 0.05, 0.7)
 	TweenService:Create(f, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
 end
 
@@ -104,6 +178,9 @@ end
 
 -- Rung camera bằng Humanoid.CameraOffset, tắt dần trong `seconds`
 function EffectsAndAudioController.shake(strength: number, seconds: number)
+	if reduceMotion then
+		return
+	end
 	shakeStrength = math.max(shakeStrength * (shakeLeft / math.max(shakeTotal, 0.01)), math.clamp(strength, 0, 1.5))
 	shakeLeft = math.max(shakeLeft, seconds)
 	shakeTotal = shakeLeft
