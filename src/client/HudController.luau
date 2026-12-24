@@ -1089,7 +1089,7 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end
 
-	local function exitTitle()
+	local function exitTitle(sendRemote: boolean)
 		if not inTitle then
 			return
 		end
@@ -1106,7 +1106,9 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		setHudVisible(true)
 		relayout()
-		remotes.enterGame:FireServer()
+		if sendRemote then
+			remotes.enterGame:FireServer()
+		end
 		if lastState then
 			WaypointController.update(lastState, lang, false)
 		end
@@ -1118,7 +1120,7 @@ function HudController.init(remotes: ClientRemotes)
 			return
 		end
 		Effects.playClick()
-		exitTitle()
+		exitTitle(true)
 	end)
 
 	local function toggleLang()
@@ -1153,7 +1155,11 @@ function HudController.init(remotes: ClientRemotes)
 			local cam = Workspace.CurrentCamera
 			if cam then
 				local center = if lastState and lastState.room == "KITCHEN" then Vector3.new(300, 22, -6) else Vector3.new(0, 18, -6)
-				titleAngle += dt * 0.16
+				if not Effects.isReduceMotion() then
+					titleAngle += dt * 0.16
+				else
+					titleAngle = 0.55
+				end
 				local camPos = center + Vector3.new(math.cos(titleAngle) * 36, 28, math.sin(titleAngle) * 36)
 				cam.CameraType = Enum.CameraType.Scriptable
 				cam.CFrame = CFrame.lookAt(camPos, center)
@@ -1187,6 +1193,9 @@ function HudController.init(remotes: ClientRemotes)
 		local st = payload :: StatePayload
 		lastState = st
 		refreshState(st)
+		if inTitle and st.playerData.inLobby == false then
+			exitTitle(false)
+		end
 	end)
 
 	remotes.toastNotify.OnClientEvent:Connect(function(msg: unknown)
@@ -1236,7 +1245,7 @@ function HudController.init(remotes: ClientRemotes)
 
 	-- Phím tắt PC + tay cầm (A = nhảy mặc định nên dùng X / Y / R1)
 	UserInputService.InputBegan:Connect(function(inp: InputObject, gp: boolean)
-		if gp then
+		if gp or inTitle then
 			return
 		end
 		local k = inp.KeyCode

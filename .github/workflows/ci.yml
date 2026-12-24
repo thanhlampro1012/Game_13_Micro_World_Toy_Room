@@ -20,7 +20,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -fsSL https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.sh | bash
+          mkdir -p "$RUNNER_TEMP/rokit-dl"
+          curl -fsSL "https://github.com/rojo-rbx/rokit/releases/download/v1.2.0/rokit-1.2.0-linux-x86_64.zip" -o "$RUNNER_TEMP/rokit.zip"
+          unzip -q "$RUNNER_TEMP/rokit.zip" -d "$RUNNER_TEMP/rokit-dl"
+          chmod +x "$RUNNER_TEMP/rokit-dl/rokit"
+          "$RUNNER_TEMP/rokit-dl/rokit" self-install
           echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
           "$HOME/.rokit/bin/rokit" install --no-trust-check
 
