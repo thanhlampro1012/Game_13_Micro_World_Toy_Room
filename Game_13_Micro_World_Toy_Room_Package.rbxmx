@@ -2634,7 +2634,12 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 			end
 			return
 		end
-		MarketplaceService:PromptGamePassPurchase(plr, spec.assetId)
+		local okPrompt, promptErr = pcall(function()
+			MarketplaceService:PromptGamePassPurchase(plr, spec.assetId)
+		end)
+		if not okPrompt then
+			warn("[MonetizationService] PromptGamePassPurchase failed:", promptErr)
+		end
 	elseif kind == "product" then
 		local prod = MonetizationConfig.DEV_PRODUCTS[key]
 		if prod == nil then
@@ -2653,7 +2658,12 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 			end
 			return
 		end
-		MarketplaceService:PromptProductPurchase(plr, prod.assetId)
+		local okPrompt, promptErr = pcall(function()
+			MarketplaceService:PromptProductPurchase(plr, prod.assetId)
+		end)
+		if not okPrompt then
+			warn("[MonetizationService] PromptProductPurchase failed:", promptErr)
+		end
 	end
 end
 
@@ -5088,6 +5098,7 @@ function HudController.init(remotes: ClientRemotes)
 	titleOverlay.BackgroundColor3 = COL.panel
 	titleOverlay.BackgroundTransparency = 0.30
 	titleOverlay.BorderSizePixel = 0
+	titleOverlay.Active = true
 	titleOverlay.ZIndex = 60
 	titleOverlay.Parent = gui
 
@@ -5095,7 +5106,7 @@ function HudController.init(remotes: ClientRemotes)
 	titleCard.Name = "TitleCard"
 	titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
 	titleCard.Position = UDim2.fromScale(0.5, 0.5)
-	titleCard.Size = UDim2.new(0.9, 0, 0, 260)
+	titleCard.Size = UDim2.new(0.9, 0, 0, 268)
 	titleCard.BackgroundColor3 = COL.panel
 	titleCard.BackgroundTransparency = 0.08
 	titleCard.ZIndex = 61
@@ -5104,7 +5115,7 @@ function HudController.init(remotes: ClientRemotes)
 	stroke(titleCard, COL.gold, 2.5)
 	addGradient(titleCard, Color3.fromRGB(30, 41, 59), Color3.fromRGB(15, 23, 42))
 	local tcMax = Instance.new("UISizeConstraint")
-	tcMax.MaxSize = Vector2.new(430, 272)
+	tcMax.MaxSize = Vector2.new(430, 280)
 	tcMax.Parent = titleCard
 
 	local lblTitleName = mkLabel(titleCard, "TitleName", COL.gold, Enum.Font.FredokaOne, 28)
@@ -5130,11 +5141,13 @@ function HudController.init(remotes: ClientRemotes)
 
 	local btnTitleLang = mkBtn(titleCard, "TitleLangBtn", COL.slate, 14)
 	btnTitleLang.Position = UDim2.new(0.28, 0, 0, 210)
-	btnTitleLang.Size = UDim2.new(0.44, 0, 0, 38)
+	btnTitleLang.Size = UDim2.new(0.44, 0, 0, 44)
 	btnTitleLang.ZIndex = 62
 
+	local titleReadyRendered = false
 	local function refreshTitleTexts()
 		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		titleReadyRendered = ready
 		lblTitleName.Text = T("hud_title_name")
 		lblTitleSub.Text = T("hud_title_sub")
 		lblTitleStatus.Text = T(if ready then "hud_ready" else "hud_loading")
@@ -5520,7 +5533,9 @@ function HudController.init(remotes: ClientRemotes)
 			end
 		end
 		if inTitle then
-			refreshTitleTexts()
+			if not titleReadyRendered and (profileLoaded or (os.clock() - titleOpenedAt >= 5)) then
+				refreshTitleTexts()
+			end
 			local cam = Workspace.CurrentCamera
 			if cam then
 				local center = if lastState and lastState.room == "KITCHEN" then Vector3.new(300, 22, -6) else Vector3.new(0, 18, -6)
