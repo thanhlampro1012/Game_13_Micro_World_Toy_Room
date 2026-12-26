@@ -1386,9 +1386,16 @@ MonetizationService.init({
 		DataProfileService.addCoins(plr, amt, 1)
 		ToyRoomSurvivalService.refresh(plr)
 	end,
-	distractCat = function(_plr: Player)
-		ToyRoomSurvivalService.distractCat(4, nil)
+	saveNow = function(plr: Player)
+		task.spawn(DataProfileService.savePlayer, plr.UserId, false)
 	end,
+	distractCat = function(plr: Player): boolean
+		if not ToyRoomSurvivalService.canDistractCat(plr) then
+			return false
+		end
+		return ToyRoomSurvivalService.distractCat(4, nil)
+	end,
+	canDistractCat = ToyRoomSurvivalService.canDistractCat,
 	notify = notify,
 	hasPurchase = DataProfileService.hasPurchase,
 	recordPurchase = DataProfileService.recordPurchase,
@@ -1418,6 +1425,14 @@ end
 
 local function onJoin(plr: Player)
 	clearConns(plr.UserId)
+	DataProfileService.loadPlayer(plr)
+	if plr.Parent == nil then
+		DataProfileService.cleanupPlayer(plr.UserId)
+		return
+	end
+	MonetizationService.preloadPlayerPasses(plr)
+	ToyRoomSurvivalService.onPlayerAdded(plr)
+	-- Gắn CharacterAdded SAU khi loadPlayer & onPlayerAdded hoàn tất để tránh race pstate == nil
 	local conns: { RBXScriptConnection } = {}
 	playerConns[plr.UserId] = conns
 	table.insert(
@@ -1429,13 +1444,6 @@ local function onJoin(plr: Player)
 			end
 		end)
 	)
-	DataProfileService.loadPlayer(plr)
-	if plr.Parent == nil then
-		DataProfileService.cleanupPlayer(plr.UserId)
-		return
-	end
-	MonetizationService.preloadPlayerPasses(plr)
-	ToyRoomSurvivalService.onPlayerAdded(plr)
 end
 
 for _, p in ipairs(Players:GetPlayers()) do
@@ -1858,7 +1866,9 @@ export type ActionResult = {
 }
 
 local DataProfileService = {}
+local IS_STUDIO = game:GetService("RunService"):IsStudio()
 local DS_NAME = "MicroWorldToyRoom_LIVE_v1"
+local EFFECTIVE_DS_NAME = if IS_STUDIO then "MicroWorldToyRoom_STUDIO_v1" else DS_NAME
 local STAT_KEYS = { "escapes", "kitchenEscapes", "keyPresses", "distractions", "goldButtons", "rulerRides" }
 local MAX_PURCHASE_LOG = 60
 local SESSION_LOCK_TTL_SEC = 300
@@ -2035,7 +2045,7 @@ end
 
 function DataProfileService.init()
 	local ok, ds = pcall(function()
-		return DataStoreService:GetDataStore(DS_NAME)
+		return DataStoreService:GetDataStore(EFFECTIVE_DS_NAME)
 	end)
 	if ok then
 		store = ds
@@ -2113,6 +2123,27 @@ function DataProfileService.loadPlayer(plr: Player): StoredProfile
 				task.wait(attempt)
 			end
 		end
+	end
+	if plr.Parent == nil then
+		if ok and store then
+			local dsRef = store :: DataStore
+			local releaseKey = "u_" .. tostring(plr.UserId)
+			savesInFlight += 1
+			task.spawn(function()
+				pcall(function()
+					dsRef:UpdateAsync(releaseKey, function(raw: unknown)
+						if not ownsLock(raw) then
+							return nil
+						end
+						local nextTbl = table.clone(raw :: { [string]: unknown })
+						nextTbl.sessionLock = nil
+						return nextTbl
+					end)
+				end)
+				savesInFlight = math.max(0, savesInFlight - 1)
+			end)
+		end
+		return p
 	end
 	rollDay(p)
 	profiles[plr.UserId] = p
@@ -2413,6 +2444,9 @@ function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): b
 		while writing[userId] do
 			task.wait(0.05)
 		end
+		if not loadOk[userId] or not profiles[userId] then
+			return true
+		end
 	elseif writing[userId] or closing[userId] then
 		return false
 	end
@@ -2425,17 +2459,34 @@ function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): b
 	dirty[userId] = false
 	writing[userId] = true
 	savesInFlight += 1
-	local ok, result = pcall(function()
-		return (store :: DataStore):UpdateAsync("u_" .. tostring(userId), function(oldRaw: unknown)
-			if not ownsLock(oldRaw) then
-				return nil
-			end
-			return snap
+	local savedOk = false
+	local lockLost = false
+	for attempt = 1, 3 do
+		lockLost = false
+		local ok, result = pcall(function()
+			return (store :: DataStore):UpdateAsync("u_" .. tostring(userId), function(oldRaw: unknown)
+				if not ownsLock(oldRaw) then
+					lockLost = true
+					return nil
+				end
+				return snap
+			end)
 		end)
-	end)
-	savesInFlight -= 1
+		if lockLost then
+			loadOk[userId] = false
+			break
+		end
+		if ok and result ~= nil then
+			savedOk = true
+			break
+		end
+		if attempt < 3 then
+			task.wait(0.4 * attempt)
+		end
+	end
+	savesInFlight = math.max(0, savesInFlight - 1)
 	writing[userId] = nil
-	if not ok or result == nil then
+	if not savedOk then
 		dirty[userId] = true
 		return false
 	end
@@ -2454,8 +2505,24 @@ function DataProfileService.cleanupPlayer(userId: number)
 end
 
 function DataProfileService.saveAllActive()
+	local seen: { [number]: boolean } = {}
+	local targetIds: { number } = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
-		task.spawn(DataProfileService.savePlayer, plr.UserId, true)
+		seen[plr.UserId] = true
+		table.insert(targetIds, plr.UserId)
+	end
+	for uid in pairs(profiles) do
+		if not seen[uid] and loadOk[uid] then
+			seen[uid] = true
+			table.insert(targetIds, uid)
+		end
+	end
+	for _, uid in ipairs(targetIds) do
+		savesInFlight += 1
+		task.spawn(function()
+			DataProfileService.savePlayer(uid, true)
+			savesInFlight = math.max(0, savesInFlight - 1)
+		end)
 	end
 end
 
@@ -2811,9 +2878,9 @@ function MapBuilder.decorate(folder: Folder)
 		if body and not body:FindFirstChild("Meow") then
 			local s = Instance.new("Sound")
 			s.Name = "Meow"
-			s.SoundId = "rbxasset://sounds/uuhhh.mp3"
-			s.PlaybackSpeed = 1.7
-			s.Volume = 0.8
+			s.SoundId = "rbxasset://sounds/swoosh.wav"
+			s.PlaybackSpeed = 1.65
+			s.Volume = 0.55
 			s.RollOffMaxDistance = 200
 			s.Parent = body
 		end
@@ -2852,7 +2919,9 @@ local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 
 export type Hooks = {
 	grantCoins: (player: Player, amount: number) -> (),
-	distractCat: (player: Player) -> (),
+	saveNow: (player: Player) -> (),
+	distractCat: (player: Player) -> boolean,
+	canDistractCat: (player: Player) -> boolean,
 	notify: (player: Player, key: string, args: { string | number }) -> (),
 	hasPurchase: (player: Player, purchaseId: string) -> boolean,
 	recordPurchase: (player: Player, purchaseId: string, coins: number) -> (boolean, boolean),
@@ -2918,12 +2987,27 @@ function MonetizationService.init(hooks: Hooks)
 					return Enum.ProductPurchaseDecision.NotProcessedYet
 				end
 				if not already then
+					local refunded = false
 					if prodKey == "distract_cat" then
-						hooks.distractCat(plr)
+						local execOk, triggered = pcall(hooks.distractCat, plr)
+						if not execOk or not triggered then
+							if not execOk then
+								warn("[MonetizationService] Loi distractCat:", triggered)
+							end
+							-- Hoàn Xu dự phòng + lưu ngay xuống DataStore nếu đội vừa thoát phòng đúng lúc thanh toán xong
+							hooks.grantCoins(plr, 120)
+							hooks.saveNow(plr)
+							refunded = true
+						end
 					else
 						hooks.refresh(plr)
 					end
-					hooks.notify(plr, "msg_purchased", { label(hooks, plr, prod.nameEn, prod.nameVi) })
+					local itemLabel = label(hooks, plr, prod.nameEn, prod.nameVi)
+					if refunded then
+						hooks.notify(plr, "msg_purchased", { "+120 Coins (" .. itemLabel .. ")" })
+					else
+						hooks.notify(plr, "msg_purchased", { itemLabel })
+					end
 				end
 				return Enum.ProductPurchaseDecision.PurchaseGranted
 			end
@@ -2936,11 +3020,26 @@ function MonetizationService.preloadPlayerPasses(plr: Player)
 	local cache = cacheFor(plr.UserId)
 	task.spawn(function()
 		for passKey, spec in pairs(MonetizationConfig.GAMEPASSES) do
+			if plr.Parent == nil or passCache[plr.UserId] ~= cache then
+				return
+			end
 			if spec.assetId > 0 then
-				local ok, owns = pcall(function()
-					return MarketplaceService:UserOwnsGamePassAsync(plr.UserId, spec.assetId)
-				end)
-				if ok and owns == true and plr.Parent ~= nil then
+				local ok = false
+				local owns = false
+				for attempt = 1, 3 do
+					local callOk, callRes = pcall(function()
+						return MarketplaceService:UserOwnsGamePassAsync(plr.UserId, spec.assetId)
+					end)
+					if callOk then
+						ok = true
+						owns = callRes == true
+						break
+					end
+					if attempt < 3 then
+						task.wait(0.5 * attempt)
+					end
+				end
+				if ok and owns == true and plr.Parent ~= nil and passCache[plr.UserId] == cache then
 					cache[passKey] = true
 					unlockPass(plr, passKey)
 				end
@@ -2996,10 +3095,16 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 		if prod == nil then
 			return
 		end
+		if key == "distract_cat" and not hooks.canDistractCat(plr) then
+			return
+		end
 		if prod.assetId <= 0 then
 			if MonetizationConfig.canUseStudioFreeTest() then
 				if key == "distract_cat" then
-					hooks.distractCat(plr)
+					local execOk, triggered = pcall(hooks.distractCat, plr)
+					if not execOk or not triggered then
+						return
+					end
 				else
 					hooks.grantCoins(plr, prod.coins)
 				end
@@ -4020,10 +4125,15 @@ function ToyRoomSurvivalService.handleGrapple(plr: Player)
 	syncPlayer(plr)
 end
 
-function ToyRoomSurvivalService.distractCat(extraSec: number, point: Vector3?)
+function ToyRoomSurvivalService.canDistractCat(plr: Player): boolean
+	local st = pstate[plr.UserId]
+	return st ~= nil and not st.inLobby and phase ~= "ESCAPED" and catBrain ~= nil
+end
+
+function ToyRoomSurvivalService.distractCat(extraSec: number, point: Vector3?): boolean
 	local brain = catBrain
-	if not brain then
-		return
+	if not brain or phase == "ESCAPED" then
+		return false
 	end
 	local z = brain.zone
 	local target = point or Vector3.new(z.cx + (math.random() - 0.5) * z.hx, z.floorY, z.cz + (math.random() - 0.5) * z.hz)
@@ -4033,13 +4143,15 @@ function ToyRoomSurvivalService.distractCat(extraSec: number, point: Vector3?)
 		return Localization.fmt(lang, "msg_cat_distracted", { math.ceil(secs) })
 	end)
 	syncAll()
+	return true
 end
 
 function ToyRoomSurvivalService.handleFireRubberband(plr: Player)
 	local st = pstate[plr.UserId]
 	local hrp = hrpOf(plr)
 	local brain = catBrain
-	if not st or not hrp or not brain or st.bandCd > 0 then
+	-- Chặn bắn dây chun từ khu an toàn Lobby hoặc khi màn đã thoát xong (chống farm thành tựu cat_tamer & phá AI Mèo)
+	if not st or st.inLobby or phase == "ESCAPED" or not hrp or not brain or st.bandCd > 0 then
 		return
 	end
 	local prof = DataProfileService.get(plr)
@@ -4537,16 +4649,18 @@ local shakeTotal = 0
 local shakeStrength = 0
 local shakeConn: RBXScriptConnection? = nil
 
+local BGM_ASSET_ID = 0 -- Điền Audio Asset ID khi upload nhạc nền Toy Room (không lặp âm uuhhh.mp3)
+
 local SOUNDS = {
 	ping = "rbxasset://sounds/electronicpingshort.wav",
 	swoosh = "rbxasset://sounds/swoosh.wav",
 	click = "rbxasset://sounds/button.wav",
-	bgm = "rbxasset://sounds/uuhhh.mp3",
+	bgm = if BGM_ASSET_ID > 0 then ("rbxassetid://" .. tostring(BGM_ASSET_ID)) else "",
 }
 
 local function syncBgm()
 	local snd = bgmSound
-	if bgmVolume <= 0.01 then
+	if SOUNDS.bgm == "" or bgmVolume <= 0.01 then
 		if snd then
 			snd.Volume = 0
 			if snd.IsPlaying then
@@ -4561,7 +4675,7 @@ local function syncBgm()
 			s.Name = "ToyRoomAmbientBGM"
 			s.SoundId = SOUNDS.bgm
 			s.Looped = true
-			s.PlaybackSpeed = 0.55
+			s.PlaybackSpeed = 1.0
 			s.Volume = bgmVolume * 0.25
 			s.Parent = SoundService
 			return s

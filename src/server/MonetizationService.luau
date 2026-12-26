@@ -12,7 +12,9 @@ local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 
 export type Hooks = {
 	grantCoins: (player: Player, amount: number) -> (),
-	distractCat: (player: Player) -> (),
+	saveNow: (player: Player) -> (),
+	distractCat: (player: Player) -> boolean,
+	canDistractCat: (player: Player) -> boolean,
 	notify: (player: Player, key: string, args: { string | number }) -> (),
 	hasPurchase: (player: Player, purchaseId: string) -> boolean,
 	recordPurchase: (player: Player, purchaseId: string, coins: number) -> (boolean, boolean),
@@ -78,12 +80,27 @@ function MonetizationService.init(hooks: Hooks)
 					return Enum.ProductPurchaseDecision.NotProcessedYet
 				end
 				if not already then
+					local refunded = false
 					if prodKey == "distract_cat" then
-						hooks.distractCat(plr)
+						local execOk, triggered = pcall(hooks.distractCat, plr)
+						if not execOk or not triggered then
+							if not execOk then
+								warn("[MonetizationService] Loi distractCat:", triggered)
+							end
+							-- Hoàn Xu dự phòng + lưu ngay xuống DataStore nếu đội vừa thoát phòng đúng lúc thanh toán xong
+							hooks.grantCoins(plr, 120)
+							hooks.saveNow(plr)
+							refunded = true
+						end
 					else
 						hooks.refresh(plr)
 					end
-					hooks.notify(plr, "msg_purchased", { label(hooks, plr, prod.nameEn, prod.nameVi) })
+					local itemLabel = label(hooks, plr, prod.nameEn, prod.nameVi)
+					if refunded then
+						hooks.notify(plr, "msg_purchased", { "+120 Coins (" .. itemLabel .. ")" })
+					else
+						hooks.notify(plr, "msg_purchased", { itemLabel })
+					end
 				end
 				return Enum.ProductPurchaseDecision.PurchaseGranted
 			end
@@ -96,11 +113,26 @@ function MonetizationService.preloadPlayerPasses(plr: Player)
 	local cache = cacheFor(plr.UserId)
 	task.spawn(function()
 		for passKey, spec in pairs(MonetizationConfig.GAMEPASSES) do
+			if plr.Parent == nil or passCache[plr.UserId] ~= cache then
+				return
+			end
 			if spec.assetId > 0 then
-				local ok, owns = pcall(function()
-					return MarketplaceService:UserOwnsGamePassAsync(plr.UserId, spec.assetId)
-				end)
-				if ok and owns == true and plr.Parent ~= nil then
+				local ok = false
+				local owns = false
+				for attempt = 1, 3 do
+					local callOk, callRes = pcall(function()
+						return MarketplaceService:UserOwnsGamePassAsync(plr.UserId, spec.assetId)
+					end)
+					if callOk then
+						ok = true
+						owns = callRes == true
+						break
+					end
+					if attempt < 3 then
+						task.wait(0.5 * attempt)
+					end
+				end
+				if ok and owns == true and plr.Parent ~= nil and passCache[plr.UserId] == cache then
 					cache[passKey] = true
 					unlockPass(plr, passKey)
 				end
@@ -156,10 +188,16 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 		if prod == nil then
 			return
 		end
+		if key == "distract_cat" and not hooks.canDistractCat(plr) then
+			return
+		end
 		if prod.assetId <= 0 then
 			if MonetizationConfig.canUseStudioFreeTest() then
 				if key == "distract_cat" then
-					hooks.distractCat(plr)
+					local execOk, triggered = pcall(hooks.distractCat, plr)
+					if not execOk or not triggered then
+						return
+					end
 				else
 					hooks.grantCoins(plr, prod.coins)
 				end

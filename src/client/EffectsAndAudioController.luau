@@ -20,16 +20,18 @@ local shakeTotal = 0
 local shakeStrength = 0
 local shakeConn: RBXScriptConnection? = nil
 
+local BGM_ASSET_ID = 0 -- Điền Audio Asset ID khi upload nhạc nền Toy Room (không lặp âm uuhhh.mp3)
+
 local SOUNDS = {
 	ping = "rbxasset://sounds/electronicpingshort.wav",
 	swoosh = "rbxasset://sounds/swoosh.wav",
 	click = "rbxasset://sounds/button.wav",
-	bgm = "rbxasset://sounds/uuhhh.mp3",
+	bgm = if BGM_ASSET_ID > 0 then ("rbxassetid://" .. tostring(BGM_ASSET_ID)) else "",
 }
 
 local function syncBgm()
 	local snd = bgmSound
-	if bgmVolume <= 0.01 then
+	if SOUNDS.bgm == "" or bgmVolume <= 0.01 then
 		if snd then
 			snd.Volume = 0
 			if snd.IsPlaying then
@@ -44,7 +46,7 @@ local function syncBgm()
 			s.Name = "ToyRoomAmbientBGM"
 			s.SoundId = SOUNDS.bgm
 			s.Looped = true
-			s.PlaybackSpeed = 0.55
+			s.PlaybackSpeed = 1.0
 			s.Volume = bgmVolume * 0.25
 			s.Parent = SoundService
 			return s

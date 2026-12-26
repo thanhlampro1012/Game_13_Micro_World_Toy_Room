@@ -835,10 +835,15 @@ function ToyRoomSurvivalService.handleGrapple(plr: Player)
 	syncPlayer(plr)
 end
 
-function ToyRoomSurvivalService.distractCat(extraSec: number, point: Vector3?)
+function ToyRoomSurvivalService.canDistractCat(plr: Player): boolean
+	local st = pstate[plr.UserId]
+	return st ~= nil and not st.inLobby and phase ~= "ESCAPED" and catBrain ~= nil
+end
+
+function ToyRoomSurvivalService.distractCat(extraSec: number, point: Vector3?): boolean
 	local brain = catBrain
-	if not brain then
-		return
+	if not brain or phase == "ESCAPED" then
+		return false
 	end
 	local z = brain.zone
 	local target = point or Vector3.new(z.cx + (math.random() - 0.5) * z.hx, z.floorY, z.cz + (math.random() - 0.5) * z.hz)
@@ -848,13 +853,15 @@ function ToyRoomSurvivalService.distractCat(extraSec: number, point: Vector3?)
 		return Localization.fmt(lang, "msg_cat_distracted", { math.ceil(secs) })
 	end)
 	syncAll()
+	return true
 end
 
 function ToyRoomSurvivalService.handleFireRubberband(plr: Player)
 	local st = pstate[plr.UserId]
 	local hrp = hrpOf(plr)
 	local brain = catBrain
-	if not st or not hrp or not brain or st.bandCd > 0 then
+	-- Chặn bắn dây chun từ khu an toàn Lobby hoặc khi màn đã thoát xong (chống farm thành tựu cat_tamer & phá AI Mèo)
+	if not st or st.inLobby or phase == "ESCAPED" or not hrp or not brain or st.bandCd > 0 then
 		return
 	end
 	local prof = DataProfileService.get(plr)

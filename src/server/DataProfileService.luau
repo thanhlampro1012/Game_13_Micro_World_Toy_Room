@@ -50,7 +50,9 @@ export type ActionResult = {
 }
 
 local DataProfileService = {}
+local IS_STUDIO = game:GetService("RunService"):IsStudio()
 local DS_NAME = "MicroWorldToyRoom_LIVE_v1"
+local EFFECTIVE_DS_NAME = if IS_STUDIO then "MicroWorldToyRoom_STUDIO_v1" else DS_NAME
 local STAT_KEYS = { "escapes", "kitchenEscapes", "keyPresses", "distractions", "goldButtons", "rulerRides" }
 local MAX_PURCHASE_LOG = 60
 local SESSION_LOCK_TTL_SEC = 300
@@ -227,7 +229,7 @@ end
 
 function DataProfileService.init()
 	local ok, ds = pcall(function()
-		return DataStoreService:GetDataStore(DS_NAME)
+		return DataStoreService:GetDataStore(EFFECTIVE_DS_NAME)
 	end)
 	if ok then
 		store = ds
@@ -305,6 +307,27 @@ function DataProfileService.loadPlayer(plr: Player): StoredProfile
 				task.wait(attempt)
 			end
 		end
+	end
+	if plr.Parent == nil then
+		if ok and store then
+			local dsRef = store :: DataStore
+			local releaseKey = "u_" .. tostring(plr.UserId)
+			savesInFlight += 1
+			task.spawn(function()
+				pcall(function()
+					dsRef:UpdateAsync(releaseKey, function(raw: unknown)
+						if not ownsLock(raw) then
+							return nil
+						end
+						local nextTbl = table.clone(raw :: { [string]: unknown })
+						nextTbl.sessionLock = nil
+						return nextTbl
+					end)
+				end)
+				savesInFlight = math.max(0, savesInFlight - 1)
+			end)
+		end
+		return p
 	end
 	rollDay(p)
 	profiles[plr.UserId] = p
@@ -605,6 +628,9 @@ function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): b
 		while writing[userId] do
 			task.wait(0.05)
 		end
+		if not loadOk[userId] or not profiles[userId] then
+			return true
+		end
 	elseif writing[userId] or closing[userId] then
 		return false
 	end
@@ -617,17 +643,34 @@ function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): b
 	dirty[userId] = false
 	writing[userId] = true
 	savesInFlight += 1
-	local ok, result = pcall(function()
-		return (store :: DataStore):UpdateAsync("u_" .. tostring(userId), function(oldRaw: unknown)
-			if not ownsLock(oldRaw) then
-				return nil
-			end
-			return snap
+	local savedOk = false
+	local lockLost = false
+	for attempt = 1, 3 do
+		lockLost = false
+		local ok, result = pcall(function()
+			return (store :: DataStore):UpdateAsync("u_" .. tostring(userId), function(oldRaw: unknown)
+				if not ownsLock(oldRaw) then
+					lockLost = true
+					return nil
+				end
+				return snap
+			end)
 		end)
-	end)
-	savesInFlight -= 1
+		if lockLost then
+			loadOk[userId] = false
+			break
+		end
+		if ok and result ~= nil then
+			savedOk = true
+			break
+		end
+		if attempt < 3 then
+			task.wait(0.4 * attempt)
+		end
+	end
+	savesInFlight = math.max(0, savesInFlight - 1)
 	writing[userId] = nil
-	if not ok or result == nil then
+	if not savedOk then
 		dirty[userId] = true
 		return false
 	end
@@ -646,8 +689,24 @@ function DataProfileService.cleanupPlayer(userId: number)
 end
 
 function DataProfileService.saveAllActive()
+	local seen: { [number]: boolean } = {}
+	local targetIds: { number } = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
-		task.spawn(DataProfileService.savePlayer, plr.UserId, true)
+		seen[plr.UserId] = true
+		table.insert(targetIds, plr.UserId)
+	end
+	for uid in pairs(profiles) do
+		if not seen[uid] and loadOk[uid] then
+			seen[uid] = true
+			table.insert(targetIds, uid)
+		end
+	end
+	for _, uid in ipairs(targetIds) do
+		savesInFlight += 1
+		task.spawn(function()
+			DataProfileService.savePlayer(uid, true)
+			savesInFlight = math.max(0, savesInFlight - 1)
+		end)
 	end
 end
 

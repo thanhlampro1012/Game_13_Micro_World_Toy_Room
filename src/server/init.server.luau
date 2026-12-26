@@ -53,9 +53,16 @@ MonetizationService.init({
 		DataProfileService.addCoins(plr, amt, 1)
 		ToyRoomSurvivalService.refresh(plr)
 	end,
-	distractCat = function(_plr: Player)
-		ToyRoomSurvivalService.distractCat(4, nil)
+	saveNow = function(plr: Player)
+		task.spawn(DataProfileService.savePlayer, plr.UserId, false)
 	end,
+	distractCat = function(plr: Player): boolean
+		if not ToyRoomSurvivalService.canDistractCat(plr) then
+			return false
+		end
+		return ToyRoomSurvivalService.distractCat(4, nil)
+	end,
+	canDistractCat = ToyRoomSurvivalService.canDistractCat,
 	notify = notify,
 	hasPurchase = DataProfileService.hasPurchase,
 	recordPurchase = DataProfileService.recordPurchase,
@@ -85,6 +92,14 @@ end
 
 local function onJoin(plr: Player)
 	clearConns(plr.UserId)
+	DataProfileService.loadPlayer(plr)
+	if plr.Parent == nil then
+		DataProfileService.cleanupPlayer(plr.UserId)
+		return
+	end
+	MonetizationService.preloadPlayerPasses(plr)
+	ToyRoomSurvivalService.onPlayerAdded(plr)
+	-- Gắn CharacterAdded SAU khi loadPlayer & onPlayerAdded hoàn tất để tránh race pstate == nil
 	local conns: { RBXScriptConnection } = {}
 	playerConns[plr.UserId] = conns
 	table.insert(
@@ -96,13 +111,6 @@ local function onJoin(plr: Player)
 			end
 		end)
 	)
-	DataProfileService.loadPlayer(plr)
-	if plr.Parent == nil then
-		DataProfileService.cleanupPlayer(plr.UserId)
-		return
-	end
-	MonetizationService.preloadPlayerPasses(plr)
-	ToyRoomSurvivalService.onPlayerAdded(plr)
 end
 
 for _, p in ipairs(Players:GetPlayers()) do

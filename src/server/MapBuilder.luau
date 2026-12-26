@@ -280,9 +280,9 @@ function MapBuilder.decorate(folder: Folder)
 		if body and not body:FindFirstChild("Meow") then
 			local s = Instance.new("Sound")
 			s.Name = "Meow"
-			s.SoundId = "rbxasset://sounds/uuhhh.mp3"
-			s.PlaybackSpeed = 1.7
-			s.Volume = 0.8
+			s.SoundId = "rbxasset://sounds/swoosh.wav"
+			s.PlaybackSpeed = 1.65
+			s.Volume = 0.55
 			s.RollOffMaxDistance = 200
 			s.Parent = body
 		end
