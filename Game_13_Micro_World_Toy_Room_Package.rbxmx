@@ -3024,6 +3024,26 @@ local bannerFn: (Lang) -> string = function(lang: Lang): string
 end
 
 local pstate: { [number]: PState } = {}
+local activeRopes: { [number]: { Attachment } } = {}
+
+local function clearPlayerRopes(userId: number)
+	local list = activeRopes[userId]
+	if not list then
+		return
+	end
+	activeRopes[userId] = nil
+	for _, att in ipairs(list) do
+		if att.Parent ~= nil then
+			att:Destroy()
+		end
+	end
+end
+
+local function clearAllRopes()
+	for userId, _ in pairs(activeRopes) do
+		clearPlayerRopes(userId)
+	end
+end
 
 -- Mèo Boss
 local catModel: Model? = nil
@@ -3290,6 +3310,7 @@ end
 
 ---------------------------------------------------------------- di chuyển do server
 local function teleportPlayer(plr: Player, pos: Vector3)
+	clearPlayerRopes(plr.UserId)
 	local char = plr.Character
 	local st = pstate[plr.UserId]
 	if not char or not st then
@@ -3356,6 +3377,7 @@ end
 
 ---------------------------------------------------------------- vòng chơi & phòng
 local function resetRun()
+	clearAllRopes()
 	collected = {}
 	phase = "SCAVENGE"
 	vacuumTimer = GameConfig.VACUUM_INTERVAL
@@ -3428,6 +3450,7 @@ end
 
 local function doEscape()
 	phase = "ESCAPED"
+	clearAllRopes()
 	escapeToken += 1
 	local token = escapeToken
 	local machine = find(GameConfig.ROOMS[room].machine)
@@ -3605,6 +3628,7 @@ function ToyRoomSurvivalService.init(mapFolder: Folder, remotes: RemotesBundle)
 end
 
 function ToyRoomSurvivalService.onCharacterAdded(plr: Player)
+	clearPlayerRopes(plr.UserId)
 	local st = pstate[plr.UserId]
 	if st then
 		st.hp = GameConfig.STARTING_HP
@@ -3673,6 +3697,7 @@ function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
 end
 
 function ToyRoomSurvivalService.onPlayerRemoving(userId: number)
+	clearPlayerRopes(userId)
 	pstate[userId] = nil
 	local brain = catBrain
 	if brain and brain.targetId == userId and brain.state == "STALK" then
@@ -3749,6 +3774,7 @@ function ToyRoomSurvivalService.handleGrapple(plr: Player)
 	local holder: BasePart = if hand and hand:IsA("BasePart") then hand else hrp
 	local a1 = anchor:FindFirstChild("HookAttachment")
 	if a1 and a1:IsA("Attachment") then
+		clearPlayerRopes(plr.UserId)
 		local a0 = Instance.new("Attachment")
 		a0.Name = "RopeAttachment"
 		a0.Parent = holder
@@ -3765,9 +3791,23 @@ function ToyRoomSurvivalService.handleGrapple(plr: Player)
 		beam.CurveSize0 = 4
 		beam.CurveSize1 = -2
 		beam.Parent = a0
+		local userId = plr.UserId
+		activeRopes[userId] = { a0 }
 		TweenService:Create(beam, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CurveSize0 = 0, CurveSize1 = 0 }):Play()
 		task.delay(GameConfig.GRAPPLE_ROPE_SEC, function()
-			a0:Destroy()
+			local cur = activeRopes[userId]
+			if cur then
+				local foundIdx = table.find(cur, a0)
+				if foundIdx then
+					table.remove(cur, foundIdx)
+					if #cur == 0 then
+						activeRopes[userId] = nil
+					end
+				end
+			end
+			if a0.Parent ~= nil then
+				a0:Destroy()
+			end
 		end)
 	end
 	makeNoise(plr, hrp.Position, GameConfig.NOISE_GRAPPLE, false)
@@ -5585,21 +5625,37 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end
 
+	local function resetGameplayCamera(waitForHumanoid: boolean?)
+		local cam = Workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		cam.CameraType = Enum.CameraType.Custom
+		local ch = plr.Character
+		local hum: Instance? = nil
+		if ch then
+			hum = ch:FindFirstChildOfClass("Humanoid")
+			if hum == nil and waitForHumanoid then
+				hum = ch:WaitForChild("Humanoid", 5)
+			end
+		end
+		if hum and hum:IsA("Humanoid") and not inTitle then
+			local curCam = Workspace.CurrentCamera
+			if curCam then
+				curCam.CameraType = Enum.CameraType.Custom
+				curCam.CameraSubject = hum
+			end
+			hum.CameraOffset = Vector3.zero
+		end
+	end
+
 	local function exitTitle(sendRemote: boolean)
 		if not inTitle then
 			return
 		end
 		inTitle = false
 		titleOverlay.Visible = false
-		local cam = Workspace.CurrentCamera
-		if cam then
-			cam.CameraType = Enum.CameraType.Custom
-			local ch = plr.Character
-			local hum = if ch then ch:FindFirstChildOfClass("Humanoid") else nil
-			if hum then
-				cam.CameraSubject = hum
-			end
-		end
+		resetGameplayCamera(false)
 		setHudVisible(true)
 		relayout()
 		if sendRemote then
@@ -5609,6 +5665,12 @@ function HudController.init(remotes: ClientRemotes)
 			WaypointController.update(lastState, lang, false)
 		end
 	end
+
+	plr.CharacterAdded:Connect(function()
+		if not inTitle then
+			task.spawn(resetGameplayCamera, true)
+		end
+	end)
 
 	btnPlay.Activated:Connect(function()
 		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
@@ -5689,10 +5751,14 @@ function HudController.init(remotes: ClientRemotes)
 			return
 		end
 		local st = payload :: StatePayload
+		local prevPhase = if lastState then lastState.phase else nil
+		local prevRoom = if lastState then lastState.room else nil
 		lastState = st
 		refreshState(st)
 		if inTitle and st.playerData.inLobby == false then
 			exitTitle(false)
+		elseif not inTitle and ((prevPhase ~= nil and prevPhase ~= st.phase) or (prevRoom ~= nil and prevRoom ~= st.room)) then
+			resetGameplayCamera()
 		end
 	end)
 

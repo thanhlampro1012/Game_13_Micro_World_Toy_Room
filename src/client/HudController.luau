@@ -1092,21 +1092,37 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end
 
+	local function resetGameplayCamera(waitForHumanoid: boolean?)
+		local cam = Workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		cam.CameraType = Enum.CameraType.Custom
+		local ch = plr.Character
+		local hum: Instance? = nil
+		if ch then
+			hum = ch:FindFirstChildOfClass("Humanoid")
+			if hum == nil and waitForHumanoid then
+				hum = ch:WaitForChild("Humanoid", 5)
+			end
+		end
+		if hum and hum:IsA("Humanoid") and not inTitle then
+			local curCam = Workspace.CurrentCamera
+			if curCam then
+				curCam.CameraType = Enum.CameraType.Custom
+				curCam.CameraSubject = hum
+			end
+			hum.CameraOffset = Vector3.zero
+		end
+	end
+
 	local function exitTitle(sendRemote: boolean)
 		if not inTitle then
 			return
 		end
 		inTitle = false
 		titleOverlay.Visible = false
-		local cam = Workspace.CurrentCamera
-		if cam then
-			cam.CameraType = Enum.CameraType.Custom
-			local ch = plr.Character
-			local hum = if ch then ch:FindFirstChildOfClass("Humanoid") else nil
-			if hum then
-				cam.CameraSubject = hum
-			end
-		end
+		resetGameplayCamera(false)
 		setHudVisible(true)
 		relayout()
 		if sendRemote then
@@ -1116,6 +1132,12 @@ function HudController.init(remotes: ClientRemotes)
 			WaypointController.update(lastState, lang, false)
 		end
 	end
+
+	plr.CharacterAdded:Connect(function()
+		if not inTitle then
+			task.spawn(resetGameplayCamera, true)
+		end
+	end)
 
 	btnPlay.Activated:Connect(function()
 		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
@@ -1196,10 +1218,14 @@ function HudController.init(remotes: ClientRemotes)
 			return
 		end
 		local st = payload :: StatePayload
+		local prevPhase = if lastState then lastState.phase else nil
+		local prevRoom = if lastState then lastState.room else nil
 		lastState = st
 		refreshState(st)
 		if inTitle and st.playerData.inLobby == false then
 			exitTitle(false)
+		elseif not inTitle and ((prevPhase ~= nil and prevPhase ~= st.phase) or (prevRoom ~= nil and prevRoom ~= st.room)) then
+			resetGameplayCamera()
 		end
 	end)
 

@@ -85,6 +85,26 @@ local bannerFn: (Lang) -> string = function(lang: Lang): string
 end
 
 local pstate: { [number]: PState } = {}
+local activeRopes: { [number]: { Attachment } } = {}
+
+local function clearPlayerRopes(userId: number)
+	local list = activeRopes[userId]
+	if not list then
+		return
+	end
+	activeRopes[userId] = nil
+	for _, att in ipairs(list) do
+		if att.Parent ~= nil then
+			att:Destroy()
+		end
+	end
+end
+
+local function clearAllRopes()
+	for userId, _ in pairs(activeRopes) do
+		clearPlayerRopes(userId)
+	end
+end
 
 -- Mèo Boss
 local catModel: Model? = nil
@@ -351,6 +371,7 @@ end
 
 ---------------------------------------------------------------- di chuyển do server
 local function teleportPlayer(plr: Player, pos: Vector3)
+	clearPlayerRopes(plr.UserId)
 	local char = plr.Character
 	local st = pstate[plr.UserId]
 	if not char or not st then
@@ -417,6 +438,7 @@ end
 
 ---------------------------------------------------------------- vòng chơi & phòng
 local function resetRun()
+	clearAllRopes()
 	collected = {}
 	phase = "SCAVENGE"
 	vacuumTimer = GameConfig.VACUUM_INTERVAL
@@ -489,6 +511,7 @@ end
 
 local function doEscape()
 	phase = "ESCAPED"
+	clearAllRopes()
 	escapeToken += 1
 	local token = escapeToken
 	local machine = find(GameConfig.ROOMS[room].machine)
@@ -666,6 +689,7 @@ function ToyRoomSurvivalService.init(mapFolder: Folder, remotes: RemotesBundle)
 end
 
 function ToyRoomSurvivalService.onCharacterAdded(plr: Player)
+	clearPlayerRopes(plr.UserId)
 	local st = pstate[plr.UserId]
 	if st then
 		st.hp = GameConfig.STARTING_HP
@@ -734,6 +758,7 @@ function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
 end
 
 function ToyRoomSurvivalService.onPlayerRemoving(userId: number)
+	clearPlayerRopes(userId)
 	pstate[userId] = nil
 	local brain = catBrain
 	if brain and brain.targetId == userId and brain.state == "STALK" then
@@ -810,6 +835,7 @@ function ToyRoomSurvivalService.handleGrapple(plr: Player)
 	local holder: BasePart = if hand and hand:IsA("BasePart") then hand else hrp
 	local a1 = anchor:FindFirstChild("HookAttachment")
 	if a1 and a1:IsA("Attachment") then
+		clearPlayerRopes(plr.UserId)
 		local a0 = Instance.new("Attachment")
 		a0.Name = "RopeAttachment"
 		a0.Parent = holder
@@ -826,9 +852,23 @@ function ToyRoomSurvivalService.handleGrapple(plr: Player)
 		beam.CurveSize0 = 4
 		beam.CurveSize1 = -2
 		beam.Parent = a0
+		local userId = plr.UserId
+		activeRopes[userId] = { a0 }
 		TweenService:Create(beam, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CurveSize0 = 0, CurveSize1 = 0 }):Play()
 		task.delay(GameConfig.GRAPPLE_ROPE_SEC, function()
-			a0:Destroy()
+			local cur = activeRopes[userId]
+			if cur then
+				local foundIdx = table.find(cur, a0)
+				if foundIdx then
+					table.remove(cur, foundIdx)
+					if #cur == 0 then
+						activeRopes[userId] = nil
+					end
+				end
+			end
+			if a0.Parent ~= nil then
+				a0:Destroy()
+			end
 		end)
 	end
 	makeNoise(plr, hrp.Position, GameConfig.NOISE_GRAPPLE, false)
