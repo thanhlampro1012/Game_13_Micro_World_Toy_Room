@@ -19,6 +19,7 @@ export type Hooks = {
 	hasPurchase: (player: Player, purchaseId: string) -> boolean,
 	recordPurchase: (player: Player, purchaseId: string, coins: number) -> (boolean, boolean),
 	isLoaded: (player: Player) -> boolean,
+	canPersistPurchase: (player: Player) -> boolean,
 	refresh: (player: Player) -> (),
 	onPassUnlocked: (player: Player, passKey: string) -> (),
 	langOf: (player: Player) -> "en" | "vi",
@@ -205,6 +206,10 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 			else
 				hooks.notify(plr, "msg_live_guard", {})
 			end
+			return
+		end
+		if not hooks.canPersistPurchase(plr) then
+			hooks.notify(plr, "msg_save_off", {})
 			return
 		end
 		local okPrompt, promptErr = pcall(function()

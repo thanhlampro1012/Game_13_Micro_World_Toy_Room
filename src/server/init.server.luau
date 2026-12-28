@@ -67,6 +67,9 @@ MonetizationService.init({
 	hasPurchase = DataProfileService.hasPurchase,
 	recordPurchase = DataProfileService.recordPurchase,
 	isLoaded = DataProfileService.isLoaded,
+	canPersistPurchase = function(plr: Player): boolean
+		return not DataProfileService.hasStore() or DataProfileService.isPersistent(plr)
+	end,
 	refresh = ToyRoomSurvivalService.refresh,
 	onPassUnlocked = function(plr: Player, passKey: string)
 		if passKey == "golden_clip" then

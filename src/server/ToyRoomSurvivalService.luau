@@ -803,7 +803,7 @@ end
 function ToyRoomSurvivalService.handleGrapple(plr: Player)
 	local st = pstate[plr.UserId]
 	local hrp = hrpOf(plr)
-	if not st or not hrp or st.grappleCd > 0 then
+	if not st or not hrp or st.inLobby or phase == "ESCAPED" or st.grappleCd > 0 then
 		return
 	end
 	local pos = validatedPos(plr, hrp)
@@ -939,8 +939,9 @@ function ToyRoomSurvivalService.handleFireRubberband(plr: Player)
 end
 
 function ToyRoomSurvivalService.handleCollectOrBuild(plr: Player)
+	local st = pstate[plr.UserId]
 	local hrp = hrpOf(plr)
-	if not hrp or phase == "ESCAPED" then
+	if not st or st.inLobby or not hrp or phase == "ESCAPED" then
 		return
 	end
 	local pos = validatedPos(plr, hrp)
