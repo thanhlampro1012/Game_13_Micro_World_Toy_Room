@@ -10,7 +10,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemoteNames = require(Shared:WaitForChild("RemoteNames"))
 
+local AnalyticsManager = require(script:WaitForChild("AnalyticsManager"))
 local DataProfileService = require(script:WaitForChild("DataProfileService"))
+local LeaderboardService = require(script:WaitForChild("LeaderboardService"))
 local MapBuilder = require(script:WaitForChild("MapBuilder"))
 local MonetizationService = require(script:WaitForChild("MonetizationService"))
 local SecurityGuard = require(script:WaitForChild("SecurityGuard"))
@@ -38,19 +40,21 @@ local enterGameR = mkR(RemoteNames.ENTER_GAME)
 local shopR = mkR(RemoteNames.SHOP_ACTION)
 local monR = mkR(RemoteNames.MONETIZE_REQUEST)
 local langR = mkR(RemoteNames.SET_LANGUAGE)
+local gfxR = mkR(RemoteNames.SET_GRAPHICS)
 local syncR = mkR(RemoteNames.STATE_SYNC)
 local toastR = mkR(RemoteNames.TOAST_NOTIFY)
 local fxR = mkR(RemoteNames.FX_CUE)
 
 local mapFolder = MapBuilder.ensureMapBuilt()
+LeaderboardService.init(mapFolder)
 DataProfileService.init()
 DataProfileService.startAutosave(60)
 
 local notify = ToyRoomSurvivalService.notify
 
 MonetizationService.init({
-	grantCoins = function(plr: Player, amt: number)
-		DataProfileService.addCoins(plr, amt, 1)
+	grantCoins = function(plr: Player, amt: number, itemSku: string?)
+		DataProfileService.addCoins(plr, amt, 1, Enum.AnalyticsEconomyTransactionType.IAP.Name, itemSku)
 		ToyRoomSurvivalService.refresh(plr)
 	end,
 	saveNow = function(plr: Player)
@@ -123,6 +127,8 @@ Players.PlayerAdded:Connect(onJoin)
 Players.PlayerRemoving:Connect(function(plr: Player)
 	clearConns(plr.UserId)
 	ToyRoomSurvivalService.onPlayerRemoving(plr.UserId)
+	AnalyticsManager.cleanupPlayer(plr.UserId)
+	LeaderboardService.cleanupPlayer(plr.UserId)
 	MonetizationService.cleanupPlayer(plr.UserId)
 	DataProfileService.cleanupPlayer(plr.UserId)
 	SecurityGuard.cleanupPlayer(plr.UserId)
@@ -208,6 +214,18 @@ langR.OnServerEvent:Connect(function(plr: Player, langRaw: unknown)
 	end
 	if langRaw == "en" or langRaw == "vi" then
 		ToyRoomSurvivalService.setLanguage(plr, langRaw :: "en" | "vi")
+	end
+end)
+
+gfxR.OnServerEvent:Connect(function(plr: Player, levelRaw: unknown)
+	if not SecurityGuard.checkRateLimit(plr, "gfx", 0.25, 5) then
+		return
+	end
+	if not DataProfileService.isLoaded(plr) then
+		return
+	end
+	if levelRaw == 1 or levelRaw == 2 or levelRaw == 3 then
+		ToyRoomSurvivalService.setGraphicsQuality(plr, levelRaw :: number)
 	end
 end)
 

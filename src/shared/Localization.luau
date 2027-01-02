@@ -25,6 +25,13 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	hud_set_bgm = { en = "BGM Volume", vi = "Âm lượng Nhạc" },
 	hud_set_sfx = { en = "SFX Volume", vi = "Âm lượng SFX" },
 	hud_set_motion = { en = "Reduce Motion", vi = "Giảm chuyển động" },
+	hud_set_graphics = { en = "Graphics Quality", vi = "Mức Đồ Họa" },
+	tag_gfx_low = { en = "LOW", vi = "THẤP" },
+	tag_gfx_med = { en = "MEDIUM", vi = "TRUNG BÌNH" },
+	tag_gfx_high = { en = "HIGH", vi = "CAO" },
+	hud_friend_bonus = { en = "+{1}% Friends", vi = "+{1}% Bạn bè" },
+	hud_ftue_hook = { en = "Tip: Press [E] HOOK to swing to the highlighted paperclip!", vi = "Mẹo: Nhấn [E] MÓC để đu tới kẹp giấy đang sáng!" },
+	hud_ftue_part = { en = "Tip: Go to the highlighted part & press [R] GRAB!", vi = "Mẹo: Lại gần linh kiện đang sáng & nhấn [R] NHẶT!" },
 	tag_on = { en = "ON", vi = "BẬT" },
 	tag_off = { en = "OFF", vi = "TẮT" },
 	btn_daily = { en = "DAILY GIFT", vi = "QUÀ HẰNG NGÀY" },
@@ -116,6 +123,7 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	msg_pass_unlocked = { en = "Unlocked {1}!", vi = "Đã mở {1}!" },
 	msg_save_off = { en = "Saving is unavailable right now — progress this session may not be kept.", vi = "Tạm thời không lưu được — tiến trình phiên này có thể không được giữ." },
 	msg_cheat = { en = "Movement check: please slow down", vi = "Kiểm tra di chuyển: vui lòng chậm lại" },
+	msg_friend_bonus = { en = "Friend Bonus active: +{1}% Button Coins!", vi = "Thưởng Bạn Bè đang bật: +{1}% Xu Nút Áo!" },
 }
 
 function Localization.detectLang(localeId: string?): Lang

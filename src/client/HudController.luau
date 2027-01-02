@@ -20,6 +20,7 @@ local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 local Progression = require(Shared:WaitForChild("Progression"))
 
 local Effects = require(script.Parent:WaitForChild("EffectsAndAudioController"))
+local FtueGuideController = require(script.Parent:WaitForChild("FtueGuideController"))
 local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
 local WaypointController = require(script.Parent:WaitForChild("WaypointController"))
 
@@ -36,6 +37,7 @@ export type ClientRemotes = {
 	shopAction: RemoteEvent,
 	monetizeRequest: RemoteEvent,
 	setLanguage: RemoteEvent,
+	setGraphics: RemoteEvent,
 	stateSync: RemoteEvent,
 	toastNotify: RemoteEvent,
 	fxCue: RemoteEvent,
@@ -284,6 +286,7 @@ function HudController.init(remotes: ClientRemotes)
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = plr:WaitForChild("PlayerGui")
 	Effects.init(gui)
+	FtueGuideController.init(gui)
 
 	-- ===== Thanh trên =====
 	local top = Instance.new("Frame")
@@ -545,12 +548,13 @@ function HudController.init(remotes: ClientRemotes)
 	helpText.AutomaticSize = Enum.AutomaticSize.Y
 	helpText.Size = UDim2.new(1, -8, 0, 0)
 
-	-- Cài đặt: Ngôn ngữ, Nhạc nền, SFX, Giảm chuyển động, Cách chơi
+	-- Cài đặt: Ngôn ngữ, Nhạc nền, SFX, Giảm chuyển động, Mức Đồ Họa, Cách chơi
 	local setLangRow = mkRow(settingsList, 1, COL.slate)
 	local setBgmRow = mkRow(settingsList, 2, COL.blue)
 	local setSfxRow = mkRow(settingsList, 3, COL.teal)
 	local setMotionRow = mkRow(settingsList, 4, COL.purple)
-	local setHelpRow = mkRow(settingsList, 5, COL.amber)
+	local setGfxRow = mkRow(settingsList, 5, COL.green)
+	local setHelpRow = mkRow(settingsList, 6, COL.amber)
 
 	-- Cửa hàng 4 tab: từng mục có LayoutOrder cố định
 	local order = 0
@@ -808,6 +812,10 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		setMotionRow.label.Text = T("hud_set_motion")
 		setMotionRow.button.Text = T(if Effects.isReduceMotion() then "tag_on" else "tag_off")
+		setGfxRow.label.Text = T("hud_set_graphics")
+		local gfx = Effects.getGraphicsQuality()
+		local gfxKey = if gfx == 1 then "tag_gfx_low" elseif gfx == 2 then "tag_gfx_med" else "tag_gfx_high"
+		setGfxRow.button.Text = T(gfxKey)
 		setHelpRow.label.Text = T("help_title")
 		setHelpRow.button.Text = "?"
 	end
@@ -936,6 +944,7 @@ function HudController.init(remotes: ClientRemotes)
 		place(catLbl, L.catRect)
 		place(banner, L.banner)
 		place(toast, L.toast)
+		FtueGuideController.layout(L.toast)
 		for i, a in ipairs(actions) do
 			place(a.btn, L.actions[i])
 		end
@@ -1008,10 +1017,21 @@ function HudController.init(remotes: ClientRemotes)
 		Effects.playClick()
 		refreshSettingsTexts()
 	end)
+	local syncedGfxFromServer = false
+	local pendingGfxUntil = 0.0
 	setMotionRow.button.Activated:Connect(function()
 		Effects.setReduceMotion(not Effects.isReduceMotion())
 		Effects.playClick()
 		refreshSettingsTexts()
+	end)
+	setGfxRow.button.Activated:Connect(function()
+		local cur = Effects.getGraphicsQuality()
+		local nxt = (cur % 3) + 1
+		Effects.setGraphicsQuality(nxt)
+		pendingGfxUntil = os.clock() + 1.5
+		Effects.playClick()
+		refreshSettingsTexts()
+		remotes.setGraphics:FireServer(nxt)
 	end)
 	setHelpRow.button.Activated:Connect(function()
 		Effects.playClick()
@@ -1030,6 +1050,13 @@ function HudController.init(remotes: ClientRemotes)
 		local pd = st.playerData
 		if pd.loaded then
 			profileLoaded = true
+			if not syncedGfxFromServer or os.clock() >= pendingGfxUntil then
+				syncedGfxFromServer = true
+				if Effects.getGraphicsQuality() ~= pd.graphicsQuality then
+					Effects.setGraphicsQuality(pd.graphicsQuality)
+					refreshSettingsTexts()
+				end
+			end
 		end
 		local hasNotif = pd.dailyReady
 		if not hasNotif then
@@ -1054,10 +1081,18 @@ function HudController.init(remotes: ClientRemotes)
 		if narrowNow then
 			-- màn hẹp: bỏ tên phòng/tên máy cho chữ đủ to, đỏ khi máy đang bật
 			lblStatus.Text = F("hud_parts", { st.collectedCount, st.totalParts }) .. " · " .. tostring(st.phaseTimer) .. "s"
-			lblCoins.Text = tostring(pd.coins) .. " " .. T("tag_coins") .. " · " .. tostring(pd.hp) .. " HP"
+			if pd.friendBonusPct > 0 then
+				lblCoins.Text = tostring(pd.coins) .. " " .. T("tag_coins") .. " (+" .. tostring(pd.friendBonusPct) .. "%) · " .. tostring(pd.hp) .. " HP"
+			else
+				lblCoins.Text = tostring(pd.coins) .. " " .. T("tag_coins") .. " · " .. tostring(pd.hp) .. " HP"
+			end
 		else
 			lblStatus.Text = roomNm .. " · " .. F("hud_parts", { st.collectedCount, st.totalParts }) .. " · " .. cleanerTxt
-			lblCoins.Text = F("hud_coins_hp", { pd.coins, pd.hp })
+			if pd.friendBonusPct > 0 then
+				lblCoins.Text = F("hud_coins_hp", { pd.coins, pd.hp }) .. " · " .. F("hud_friend_bonus", { pd.friendBonusPct })
+			else
+				lblCoins.Text = F("hud_coins_hp", { pd.coins, pd.hp })
+			end
 		end
 		lblStatus.TextColor3 = if st.vacuumActive then COL.red else COL.ink
 		banner.Text = if lang == "vi" then st.bannerVi else st.bannerEn
@@ -1087,6 +1122,7 @@ function HudController.init(remotes: ClientRemotes)
 		maxBandCd = math.max(cdBand, Progression.bandCooldown(GameConfig.BAND_COOLDOWN, GameConfig.BAND_MIN_COOLDOWN, pd.upgrades.power_band or 0))
 		cdClock = os.clock()
 		WaypointController.update(st, lang, inTitle)
+		FtueGuideController.onState(st, lang, inTitle)
 		if mode == "shop" then
 			refreshShop(st)
 		end
@@ -1130,6 +1166,7 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		if lastState then
 			WaypointController.update(lastState, lang, false)
+			FtueGuideController.onState(lastState, lang, false)
 		end
 	end
 
@@ -1211,6 +1248,7 @@ function HudController.init(remotes: ClientRemotes)
 				WaypointController.update(st, lang, inTitle)
 			end
 		end
+		FtueGuideController.step(dt, lastState, lang, inTitle, Effects.isReduceMotion())
 	end)
 
 	remotes.stateSync.OnClientEvent:Connect(function(payload: unknown)

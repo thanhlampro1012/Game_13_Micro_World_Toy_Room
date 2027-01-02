@@ -11,13 +11,13 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 
 export type Hooks = {
-	grantCoins: (player: Player, amount: number) -> (),
+	grantCoins: (player: Player, amount: number, itemSku: string?) -> (),
 	saveNow: (player: Player) -> (),
 	distractCat: (player: Player) -> boolean,
 	canDistractCat: (player: Player) -> boolean,
 	notify: (player: Player, key: string, args: { string | number }) -> (),
 	hasPurchase: (player: Player, purchaseId: string) -> boolean,
-	recordPurchase: (player: Player, purchaseId: string, coins: number) -> (boolean, boolean),
+	recordPurchase: (player: Player, purchaseId: string, coins: number, itemSku: string?) -> (boolean, boolean),
 	isLoaded: (player: Player) -> boolean,
 	canPersistPurchase: (player: Player) -> boolean,
 	refresh: (player: Player) -> (),
@@ -76,7 +76,7 @@ function MonetizationService.init(hooks: Hooks)
 			if prod.assetId > 0 and prod.assetId == info.ProductId then
 				local coinGrant = if prodKey == "distract_cat" then 0 else prod.coins
 				-- Ghi biên nhận (+ Xu) bền vững vào DataStore TRƯỚC khi thực thi hiệu ứng hoặc trả PurchaseGranted
-				local savedOk, already = hooks.recordPurchase(plr, info.PurchaseId, coinGrant)
+				local savedOk, already = hooks.recordPurchase(plr, info.PurchaseId, coinGrant, "iap_" .. prodKey)
 				if not savedOk then
 					return Enum.ProductPurchaseDecision.NotProcessedYet
 				end
@@ -89,7 +89,7 @@ function MonetizationService.init(hooks: Hooks)
 								warn("[MonetizationService] Loi distractCat:", triggered)
 							end
 							-- Hoàn Xu dự phòng + lưu ngay xuống DataStore nếu đội vừa thoát phòng đúng lúc thanh toán xong
-							hooks.grantCoins(plr, 120)
+							hooks.grantCoins(plr, 120, "iap_refund_" .. prodKey)
 							hooks.saveNow(plr)
 							refunded = true
 						end
@@ -200,7 +200,7 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 						return
 					end
 				else
-					hooks.grantCoins(plr, prod.coins)
+					hooks.grantCoins(plr, prod.coins, "studio_" .. key)
 				end
 				hooks.notify(plr, "msg_studio_product", { label(hooks, plr, prod.nameEn, prod.nameVi) })
 			else

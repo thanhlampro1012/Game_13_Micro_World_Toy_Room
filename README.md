@@ -1,5 +1,19 @@
 # Micro-World: Toy Room · Thu Nhỏ 2cm Sinh Tồn
 
+<p align="center">
+  <img src="assets/thumbnail_main_16x9.png" alt="Micro-World: Toy Room Cover" width="100%" />
+</p>
+
+## 🎨 Bộ Ảnh Bìa & Biểu Tượng Roblox (`assets/`)
+
+| Tệp ảnh | Kích thước | Công dụng trên Roblox | Xem trước |
+| :--- | :---: | :--- | :---: |
+| [`assets/game_icon_1x1.png`](assets/game_icon_1x1.png) | `1024 × 1024 (1:1)` | Game Icon (PC & Mobile) | <img src="assets/game_icon_1x1.png" alt="Micro-World: Toy Room" width="130" /> |
+| [`assets/thumbnail_main_16x9.png`](assets/thumbnail_main_16x9.png) | `1920 × 1080 (16:9)` | Thumbnail #1 (Ảnh bìa chính) | <img src="assets/thumbnail_main_16x9.png" alt="Micro-World: Toy Room" width="230" /> |
+| [`assets/thumbnail_kitchen_16x9.png`](assets/thumbnail_kitchen_16x9.png) | `1920 × 1080 (16:9)` | Thumbnail #2 (Vượt cầu sang Nhà Bếp, không chữ) | <img src="assets/thumbnail_kitchen_16x9.png" alt="Micro-World: Toy Room" width="230" /> |
+
+---
+
 Game Roblox co-op (1–4 người) tông **tươi sáng, mọi lứa tuổi**. Bạn bị thu nhỏ còn 2cm trong một ngôi nhà khổng lồ: đu dây kẹp giấy, nhảy trên bàn phím cơ, dụ Mèo Boss bằng dây chun, né lốc máy hút bụi và gom đủ 4 linh kiện để bật **Máy Phóng To** trên bậu cửa sổ.
 
 > *EN — Tiny co-op survival: grapple with paperclips, bounce on keyboard keys, distract the Cat Boss with rubberbands, dodge the vacuum tornado and rebuild the Enlarger. Auto EN/VI.*

@@ -39,6 +39,8 @@ export type PlayerSnapshot = {
 	streak: number,
 	loaded: boolean,
 	inLobby: boolean,
+	friendBonusPct: number,
+	graphicsQuality: number,
 }
 
 export type StatePayload = {

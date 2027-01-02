@@ -15,9 +15,11 @@ local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local Progression = require(Shared:WaitForChild("Progression"))
 
+local AnalyticsManager = require(script.Parent:WaitForChild("AnalyticsManager"))
 local CatBrain = require(script.Parent:WaitForChild("CatBrain"))
 local DataProfileService = require(script.Parent:WaitForChild("DataProfileService"))
 local GrappleMath = require(script.Parent:WaitForChild("GrappleMath"))
+local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardService"))
 local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 local MovementValidator = require(script.Parent:WaitForChild("MovementValidator"))
 
@@ -77,6 +79,8 @@ local stoveTimer = GameConfig.STOVE_OFF_SEC
 local stoveHot = false
 local escapeToken = 0
 local clockNow = 0.0
+local runStartClock = 0.0
+local activeRunStarted = false
 local syncAccum = 0.0
 local acAccum = 0.0
 local goldAccum = 0.0
@@ -86,6 +90,35 @@ end
 
 local pstate: { [number]: PState } = {}
 local activeRopes: { [number]: { Attachment } } = {}
+local friendPairs: { [number]: { [number]: boolean } } = {}
+local friendCounts: { [number]: number } = {}
+
+local function recountFriends(userId: number): number
+	local map = friendPairs[userId]
+	if not map then
+		friendCounts[userId] = 0
+		return 0
+	end
+	local count = 0
+	for _ in pairs(map) do
+		count += 1
+	end
+	friendCounts[userId] = count
+	return count
+end
+
+local function totalCoinMultiplier(plr: Player): number
+	return MonetizationService.coinMultiplier(plr) * Progression.friendCoinMultiplier(friendCounts[plr.UserId] or 0)
+end
+
+local function hasActivePlayer(): boolean
+	for _, st in pairs(pstate) do
+		if not st.inLobby then
+			return true
+		end
+	end
+	return false
+end
 
 local function clearPlayerRopes(userId: number)
 	local list = activeRopes[userId]
@@ -356,6 +389,8 @@ local function syncPlayer(plr: Player)
 			streak = prof.streak,
 			loaded = DataProfileService.isLoaded(plr),
 			inLobby = st.inLobby,
+			friendBonusPct = Progression.friendBonusPct(friendCounts[plr.UserId] or 0),
+			graphicsQuality = prof.graphicsQuality,
 		},
 		bannerEn = bannerFn("en"),
 		bannerVi = bannerFn("vi"),
@@ -441,6 +476,8 @@ local function resetRun()
 	clearAllRopes()
 	collected = {}
 	phase = "SCAVENGE"
+	runStartClock = clockNow
+	activeRunStarted = hasActivePlayer()
 	vacuumTimer = GameConfig.VACUUM_INTERVAL
 	vacuumActive = false
 	cleanerAngle = 0.0
@@ -522,6 +559,8 @@ local function doEscape()
 		end
 	end
 	local wasKitchen = room == "KITCHEN"
+	local escapeDuration = math.max(0, clockNow - runStartClock)
+	local escapeSku = "escape_" .. string.lower(room)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local st = pstate[plr.UserId]
 		if st and st.inLobby then
@@ -533,11 +572,14 @@ local function doEscape()
 				char:ScaleTo(1.0)
 			end)
 		end
-		DataProfileService.addCoins(plr, GameConfig.ESCAPE_REWARD, MonetizationService.coinMultiplier(plr))
+		DataProfileService.addCoins(plr, GameConfig.ESCAPE_REWARD, totalCoinMultiplier(plr), Enum.AnalyticsEconomyTransactionType.Gameplay.Name, escapeSku)
 		bump(plr, "escapes", 1)
 		if wasKitchen then
 			bump(plr, "kitchenEscapes", 1)
 		end
+		local totalEscapes = DataProfileService.get(plr).stats.escapes or 1
+		LeaderboardService.recordEscape(plr, totalEscapes, escapeDuration)
+		AnalyticsManager.logOnboardingStep(plr, "EscapedToKitchen")
 		fx(plr, "shake", 0.6)
 	end
 	setBanner("msg_escaped", { GameConfig.ESCAPE_REWARD })
@@ -725,10 +767,56 @@ function ToyRoomSurvivalService.handleEnterGame(plr: Player)
 	end
 	st.inLobby = false
 	st.hp = GameConfig.STARTING_HP
+	if not activeRunStarted and collectedCount() == 0 then
+		runStartClock = clockNow
+		activeRunStarted = true
+	end
 	local idx = table.find(Players:GetPlayers(), plr) or 1
 	local offset = Vector3.new((idx - 1) % 2 * 4 - 2, 0, math.floor((idx - 1) / 2) * 4)
 	teleportPlayer(plr, spawnPos(room) + offset)
 	syncPlayer(plr)
+end
+
+local function refreshFriendsForJoin(plr: Player)
+	local uid = plr.UserId
+	friendPairs[uid] = {}
+	friendCounts[uid] = 0
+	if uid <= 0 then
+		return
+	end
+	task.spawn(function()
+		for _, other in ipairs(Players:GetPlayers()) do
+			if plr.Parent == nil or friendPairs[uid] == nil then
+				return
+			end
+			local otherId = other.UserId
+			if other ~= plr and otherId > 0 and friendPairs[otherId] ~= nil then
+				local ok, isFriend = pcall(function(): boolean
+					return plr:IsFriendsWithAsync(otherId)
+				end)
+				if ok and isFriend == true and plr.Parent ~= nil and other.Parent ~= nil then
+					local myMap = friendPairs[uid]
+					local otherMap = friendPairs[otherId]
+					if myMap and otherMap then
+						local prevMyPct = Progression.friendBonusPct(friendCounts[uid] or 0)
+						local prevOtherPct = Progression.friendBonusPct(friendCounts[otherId] or 0)
+						myMap[otherId] = true
+						otherMap[uid] = true
+						local newMyPct = Progression.friendBonusPct(recountFriends(uid))
+						local newOtherPct = Progression.friendBonusPct(recountFriends(otherId))
+						if newMyPct > prevMyPct then
+							ToyRoomSurvivalService.notify(plr, "msg_friend_bonus", { newMyPct })
+						end
+						if newOtherPct > prevOtherPct then
+							ToyRoomSurvivalService.notify(other, "msg_friend_bonus", { newOtherPct })
+						end
+						syncPlayer(plr)
+						syncPlayer(other)
+					end
+				end
+			end
+		end
+	end)
 end
 
 function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
@@ -748,6 +836,8 @@ function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
 		rulerStart = 0,
 		inLobby = true,
 	}
+	AnalyticsManager.logOnboardingStep(plr, "JoinedToyRoom")
+	refreshFriendsForJoin(plr)
 	if plr.Character then
 		ToyRoomSurvivalService.onCharacterAdded(plr)
 	end
@@ -760,6 +850,18 @@ end
 function ToyRoomSurvivalService.onPlayerRemoving(userId: number)
 	clearPlayerRopes(userId)
 	pstate[userId] = nil
+	friendPairs[userId] = nil
+	friendCounts[userId] = nil
+	for otherId, map in pairs(friendPairs) do
+		if map[userId] then
+			map[userId] = nil
+			recountFriends(otherId)
+			local other = Players:GetPlayerByUserId(otherId)
+			if other then
+				syncPlayer(other)
+			end
+		end
+	end
 	local brain = catBrain
 	if brain and brain.targetId == userId and brain.state == "STALK" then
 		brain.state = "RECOVER"
@@ -772,6 +874,11 @@ function ToyRoomSurvivalService.setLanguage(plr: Player, lang: Lang)
 	if st then
 		st.lang = lang
 	end
+	syncPlayer(plr)
+end
+
+function ToyRoomSurvivalService.setGraphicsQuality(plr: Player, level: number)
+	DataProfileService.setGraphicsQuality(plr, level)
 	syncPlayer(plr)
 end
 
@@ -872,6 +979,7 @@ function ToyRoomSurvivalService.handleGrapple(plr: Player)
 		end)
 	end
 	makeNoise(plr, hrp.Position, GameConfig.NOISE_GRAPPLE, false)
+	AnalyticsManager.logOnboardingStep(plr, "FirstGrappleHook")
 	syncPlayer(plr)
 end
 
@@ -948,14 +1056,15 @@ function ToyRoomSurvivalService.handleCollectOrBuild(plr: Player)
 	if not pos then
 		return
 	end
-	local mult = MonetizationService.coinMultiplier(plr)
+	local mult = totalCoinMultiplier(plr)
 	local list = roomParts()
 	for _, spec in ipairs(list) do
 		local p = find("Part_" .. spec.id)
 		if not collected[spec.id] and p and (pos - p.Position).Magnitude <= GameConfig.PART_GRAB_RANGE then
 			collected[spec.id] = true
 			p.Transparency = 0.88
-			DataProfileService.addCoins(plr, GameConfig.PART_REWARD, mult)
+			DataProfileService.addCoins(plr, GameConfig.PART_REWARD, mult, Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "part_" .. spec.id)
+			AnalyticsManager.logOnboardingStep(plr, "CollectedFirstPart")
 			makeNoise(plr, pos, GameConfig.NOISE_COLLECT, false)
 			local count, total = collectedCount(), #list
 			setBanner("hud_parts", { count, total })
@@ -1210,6 +1319,10 @@ local function updatePlayers(dt: number)
 		if st and hrp then
 			if st.inLobby and safeLobby and not inZone(safeLobby, hrp.Position) then
 				st.inLobby = false
+				if not activeRunStarted and collectedCount() == 0 then
+					runStartClock = clockNow
+					activeRunStarted = true
+				end
 			end
 			st.grappleCd = math.max(0, st.grappleCd - dt)
 			st.bandCd = math.max(0, st.bandCd - dt)
@@ -1243,7 +1356,7 @@ local function updatePlayers(dt: number)
 				end
 				if rulerBottom and st.rulerStart > 0 and inZone(rulerBottom, pos) then
 					if clockNow - st.rulerStart <= GameConfig.RULER_MAX_SEC then
-						DataProfileService.addCoins(plr, GameConfig.RULER_REWARD, MonetizationService.coinMultiplier(plr))
+						DataProfileService.addCoins(plr, GameConfig.RULER_REWARD, totalCoinMultiplier(plr), Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "ruler_ride")
 						bump(plr, "rulerRides", 1)
 						ToyRoomSurvivalService.notify(plr, "msg_ruler_ride", { GameConfig.RULER_REWARD })
 					end
@@ -1267,7 +1380,7 @@ local function updateGoldButtons()
 				if g.room == room and not g.taken and (hrp.Position - g.part.Position).Magnitude <= GameConfig.GOLD_BUTTON_RADIUS then
 					g.taken = true
 					g.part.Transparency = 1
-					DataProfileService.addCoins(plr, GameConfig.GOLD_BUTTON_REWARD, MonetizationService.coinMultiplier(plr))
+					DataProfileService.addCoins(plr, GameConfig.GOLD_BUTTON_REWARD, totalCoinMultiplier(plr), Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "gold_button")
 					bump(plr, "goldButtons", 1)
 					ToyRoomSurvivalService.notify(plr, "msg_gold_button", { GameConfig.GOLD_BUTTON_REWARD, goldLeft() })
 				end

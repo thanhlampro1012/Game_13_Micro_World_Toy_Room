@@ -79,6 +79,13 @@
           ],
           "children": [
             {
+              "name": "AnalyticsManager",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/AnalyticsManager.luau"
+              ]
+            },
+            {
               "name": "CatBrain",
               "className": "ModuleScript",
               "filePaths": [
@@ -97,6 +104,13 @@
               "className": "ModuleScript",
               "filePaths": [
                 "src/server/GrappleMath.luau"
+              ]
+            },
+            {
+              "name": "LeaderboardService",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/LeaderboardService.luau"
               ]
             },
             {
@@ -159,6 +173,13 @@
                   "className": "ModuleScript",
                   "filePaths": [
                     "src/client/EffectsAndAudioController.luau"
+                  ]
+                },
+                {
+                  "name": "FtueGuideController",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/FtueGuideController.luau"
                   ]
                 },
                 {

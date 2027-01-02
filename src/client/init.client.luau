@@ -20,6 +20,7 @@ HudController.init({
 	shopAction = wr(RemoteNames.SHOP_ACTION),
 	monetizeRequest = wr(RemoteNames.MONETIZE_REQUEST),
 	setLanguage = wr(RemoteNames.SET_LANGUAGE),
+	setGraphics = wr(RemoteNames.SET_GRAPHICS),
 	stateSync = wr(RemoteNames.STATE_SYNC),
 	toastNotify = wr(RemoteNames.TOAST_NOTIFY),
 	fxCue = wr(RemoteNames.FX_CUE),

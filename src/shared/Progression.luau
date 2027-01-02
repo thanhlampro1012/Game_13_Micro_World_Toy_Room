@@ -68,4 +68,31 @@ function Progression.questProgress(dayStats: { [string]: number }, stat: string,
 	return math.clamp(math.floor(dayStats[stat] or 0), 0, goal)
 end
 
+-- Thưởng Bạn Bè cùng server: +10% mỗi bạn, tối đa +30% Xu Nút Áo
+function Progression.friendBonusPct(friendCount: number): number
+	return math.clamp(math.floor(friendCount), 0, 3) * 10
+end
+
+function Progression.friendCoinMultiplier(friendCount: number): number
+	return 1 + Progression.friendBonusPct(friendCount) / 100
+end
+
+-- 3 Mức Đồ Họa: 1 (Low), 2 (Medium), 3 (High)
+function Progression.clampGraphicsQuality(level: number): number
+	return math.clamp(math.floor(level), 1, 3)
+end
+
+-- Định dạng kỷ lục thời gian thoát hiểm (mm:ss.t)
+function Progression.formatEscapeTime(seconds: number): string
+	if seconds <= 0 or seconds ~= seconds then
+		return "--:--"
+	end
+	local tenths = math.floor(seconds * 10 + 0.5)
+	local mins = math.floor(tenths / 600)
+	local remTenths = tenths % 600
+	local secs = math.floor(remTenths / 10)
+	local t = remTenths % 10
+	return string.format("%02d:%02d.%d", mins, secs, t)
+end
+
 return Progression

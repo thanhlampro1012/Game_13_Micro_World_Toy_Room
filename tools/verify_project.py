@@ -32,9 +32,10 @@ REQUIRED_FILES = [
     "src/shared/GameConfig.luau", "src/shared/MonetizationConfig.luau", "src/shared/MapLayout.luau",
     "src/shared/Progression.luau",
     "src/server/MapBuilder.luau", "src/server/SecurityGuard.luau", "src/server/DataProfileService.luau",
+    "src/server/AnalyticsManager.luau", "src/server/LeaderboardService.luau",
     "src/server/MonetizationService.luau", "src/server/ToyRoomSurvivalService.luau", "src/server/init.server.luau",
     "src/server/CatBrain.luau", "src/server/GrappleMath.luau", "src/server/MovementValidator.luau",
-    "src/client/EffectsAndAudioController.luau", "src/client/HudController.luau", "src/client/HudLayout.luau",
+    "src/client/EffectsAndAudioController.luau", "src/client/FtueGuideController.luau", "src/client/HudController.luau", "src/client/HudLayout.luau",
     "src/client/WaypointController.luau",
     "src/client/init.client.luau",
     "tests/run.luau",
@@ -130,7 +131,7 @@ def main() -> None:
     print(f"[PASS] 4/13 Map 1 nguồn: map_data → MapLayout/rbxlx/Command Bar ({len(layout)} khối) · SpawnLocation Neutral")
 
     dp = (ROOT / "src/server/DataProfileService.luau").read_text(encoding="utf-8")
-    for field in ("raw.upgrades", "raw.redeemedCodes", "raw.lastDailyDay", "raw.stats", "raw.ownedSkins", "raw.purchases", "raw.escapes", "loadOk", "UpdateAsync"):
+    for field in ("raw.upgrades", "raw.redeemedCodes", "raw.lastDailyDay", "raw.stats", "raw.ownedSkins", "raw.purchases", "raw.escapes", "raw.graphicsQuality", "loadOk", "UpdateAsync"):
         assert field in dp, f"DataProfileService thiếu {field}"
     assert re.search(r"not loadOk\[\w+\]", dp), "Phải chặn lưu khi tải hồ sơ thất bại (chống ghi đè dữ liệu)"
     print("[PASS] 5/13 DataStore: khôi phục đủ trường, migrate v1, không ghi đè khi tải lỗi")
@@ -174,6 +175,9 @@ def main() -> None:
 
     svc = (ROOT / "src/server/ToyRoomSurvivalService.luau").read_text(encoding="utf-8")
     mb = (ROOT / "src/server/MapBuilder.luau").read_text(encoding="utf-8")
+    ana = (ROOT / "src/server/AnalyticsManager.luau").read_text(encoding="utf-8")
+    lb = (ROOT / "src/server/LeaderboardService.luau").read_text(encoding="utf-8")
+    ftue = (ROOT / "src/client/FtueGuideController.luau").read_text(encoding="utf-8")
     checks = {
         "Pha 1.1 dây Beam tới kẹp giấy": "Beam" in svc and "HookAttachment" in mb,
         "Pha 1.2 phím đàn lò xo": "Key_" in svc and "KeyClick" in mb,
@@ -184,6 +188,10 @@ def main() -> None:
         "Pha 4.2 skin + BadgeService": "applyBackpack" in svc and "AwardBadgeAsync" in dp,
         "Pha 5.1 chống teleport": "MovementValidator.sample" in svc and "canInteract" in svc,
         "Tỉ lệ nhân vật từ GameConfig": "ScaleTo(GameConfig.CHAR_SCALE)" in svc,
+        "AnalyticsService phễu 4 bước & kinh tế": "LogOnboardingFunnelStepEvent" in ana and "LogEconomyEvent" in ana and "IsStudio" in ana,
+        "Global Leaderboard 3D OrderedDataStore": "GetOrderedDataStore" in lb and "SurfaceGui" in lb and "cleanupPlayer" in lb,
+        "FTUE 60s Highlight + ReduceMotion": "Highlight" in ftue and "hud_ftue_hook" in ftue and "hud_ftue_part" in ftue,
+        "FriendBonus IsFriendsWithAsync + 3 mức đồ họa": "IsFriendsWithAsync" in svc and "setGraphicsQuality" in dp and "hud_set_graphics" in hud,
     }
     bad = [k for k, ok in checks.items() if not ok]
     assert not bad, f"Thiếu bất biến gameplay: {bad}"

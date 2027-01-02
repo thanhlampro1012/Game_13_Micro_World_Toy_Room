@@ -1,6 +1,6 @@
 <roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
   <External>null</External><External>nil</External>
-  <Item class="Workspace" referent="RBX1300352"><Properties><string name="Name">Workspace</string><float name="Gravity">196.2</float></Properties>
+  <Item class="Workspace" referent="RBX1300355"><Properties><string name="Name">Workspace</string><float name="Gravity">196.2</float></Properties>
     <Item class="Folder" referent="RBX1300313"><Properties><string name="Name">ToyRoomMap</string></Properties>
       <Item class="Folder" referent="RBX1300314"><Properties><string name="Name">Bedroom</string></Properties>
         <Item class="Part" referent="RBX1300001"><Properties><string name="Name">BedroomFloor</string><bool name="Anchored">true</bool><bool name="CanCollide">true</bool><bool name="CanTouch">true</bool><bool name="CanQuery">true</bool><float name="Transparency">0.000</float><token name="Material">528</token><token name="shape">1</token><token name="TopSurface">0</token><token name="BottomSurface">0</token><Color3 name="Color"><R>0.839216</R><G>0.666667</G><B>0.470588</B></Color3><Vector3 name="size"><X>120</X><Y>1</Y><Z>120</Z></Vector3><CoordinateFrame name="CFrame"><X>0</X><Y>-0.5</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item>
@@ -348,8 +348,8 @@
       </Item>
     </Item>
   </Item>
-  <Item class="Lighting" referent="RBX1300353"><Properties><string name="Name">Lighting</string><float name="Brightness">2.6</float><float name="ClockTime">11.5</float><Color3 name="Ambient"><R>0.62</R><G>0.64</G><B>0.7</B></Color3><Color3 name="OutdoorAmbient"><R>0.78</R><G>0.82</G><B>0.88</B></Color3><float name="EnvironmentDiffuseScale">1</float><float name="EnvironmentSpecularScale">1</float></Properties></Item>
-  <Item class="ReplicatedStorage" referent="RBX1300354"><Properties><string name="Name">ReplicatedStorage</string></Properties>
+  <Item class="Lighting" referent="RBX1300356"><Properties><string name="Name">Lighting</string><float name="Brightness">2.6</float><float name="ClockTime">11.5</float><Color3 name="Ambient"><R>0.62</R><G>0.64</G><B>0.7</B></Color3><Color3 name="OutdoorAmbient"><R>0.78</R><G>0.82</G><B>0.88</B></Color3><float name="EnvironmentDiffuseScale">1</float><float name="EnvironmentSpecularScale">1</float></Properties></Item>
+  <Item class="ReplicatedStorage" referent="RBX1300357"><Properties><string name="Name">ReplicatedStorage</string></Properties>
     <Item class="Folder" referent="RBX1300337"><Properties><string name="Name">Shared</string></Properties>
     <Item class="ModuleScript" referent="RBX1300330"><Properties><string name="Name">GameConfig</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/shared/GameConfig.luau
@@ -639,6 +639,8 @@ export type PlayerSnapshot = {
 	streak: number,
 	loaded: boolean,
 	inLobby: boolean,
+	friendBonusPct: number,
+	graphicsQuality: number,
 }
 
 export type StatePayload = {
@@ -706,6 +708,13 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	hud_set_bgm = { en = "BGM Volume", vi = "Âm lượng Nhạc" },
 	hud_set_sfx = { en = "SFX Volume", vi = "Âm lượng SFX" },
 	hud_set_motion = { en = "Reduce Motion", vi = "Giảm chuyển động" },
+	hud_set_graphics = { en = "Graphics Quality", vi = "Mức Đồ Họa" },
+	tag_gfx_low = { en = "LOW", vi = "THẤP" },
+	tag_gfx_med = { en = "MEDIUM", vi = "TRUNG BÌNH" },
+	tag_gfx_high = { en = "HIGH", vi = "CAO" },
+	hud_friend_bonus = { en = "+{1}% Friends", vi = "+{1}% Bạn bè" },
+	hud_ftue_hook = { en = "Tip: Press [E] HOOK to swing to the highlighted paperclip!", vi = "Mẹo: Nhấn [E] MÓC để đu tới kẹp giấy đang sáng!" },
+	hud_ftue_part = { en = "Tip: Go to the highlighted part & press [R] GRAB!", vi = "Mẹo: Lại gần linh kiện đang sáng & nhấn [R] NHẶT!" },
 	tag_on = { en = "ON", vi = "BẬT" },
 	tag_off = { en = "OFF", vi = "TẮT" },
 	btn_daily = { en = "DAILY GIFT", vi = "QUÀ HẰNG NGÀY" },
@@ -797,6 +806,7 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	msg_pass_unlocked = { en = "Unlocked {1}!", vi = "Đã mở {1}!" },
 	msg_save_off = { en = "Saving is unavailable right now — progress this session may not be kept.", vi = "Tạm thời không lưu được — tiến trình phiên này có thể không được giữ." },
 	msg_cheat = { en = "Movement check: please slow down", vi = "Kiểm tra di chuyển: vui lòng chậm lại" },
+	msg_friend_bonus = { en = "Friend Bonus active: +{1}% Button Coins!", vi = "Thưởng Bạn Bè đang bật: +{1}% Xu Nút Áo!" },
 }
 
 function Localization.detectLang(localeId: string?): Lang
@@ -1304,6 +1314,33 @@ function Progression.questProgress(dayStats: { [string]: number }, stat: string,
 	return math.clamp(math.floor(dayStats[stat] or 0), 0, goal)
 end
 
+-- Thưởng Bạn Bè cùng server: +10% mỗi bạn, tối đa +30% Xu Nút Áo
+function Progression.friendBonusPct(friendCount: number): number
+	return math.clamp(math.floor(friendCount), 0, 3) * 10
+end
+
+function Progression.friendCoinMultiplier(friendCount: number): number
+	return 1 + Progression.friendBonusPct(friendCount) / 100
+end
+
+-- 3 Mức Đồ Họa: 1 (Low), 2 (Medium), 3 (High)
+function Progression.clampGraphicsQuality(level: number): number
+	return math.clamp(math.floor(level), 1, 3)
+end
+
+-- Định dạng kỷ lục thời gian thoát hiểm (mm:ss.t)
+function Progression.formatEscapeTime(seconds: number): string
+	if seconds <= 0 or seconds ~= seconds then
+		return "--:--"
+	end
+	local tenths = math.floor(seconds * 10 + 0.5)
+	local mins = math.floor(tenths / 600)
+	local remTenths = tenths % 600
+	local secs = math.floor(remTenths / 10)
+	local t = remTenths % 10
+	return string.format("%02d:%02d.%d", mins, secs, t)
+end
+
 return Progression
 ]]></ProtectedString></Properties>
     </Item>
@@ -1320,6 +1357,7 @@ local RemoteNames = {
 	SHOP_ACTION = "ShopAction",
 	MONETIZE_REQUEST = "MonetizeRequest",
 	SET_LANGUAGE = "SetLanguage",
+	SET_GRAPHICS = "SetGraphics",
 	STATE_SYNC = "StateSync",
 	TOAST_NOTIFY = "ToastNotify",
 	FX_CUE = "FxCue",
@@ -1330,8 +1368,8 @@ return RemoteNames
     </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="RBX1300355"><Properties><string name="Name">ServerScriptService</string></Properties>
-    <Item class="Script" referent="RBX1300346"><Properties><string name="Name">Server</string><ProtectedString name="Source"><![CDATA[--!strict
+  <Item class="ServerScriptService" referent="RBX1300358"><Properties><string name="Name">ServerScriptService</string></Properties>
+    <Item class="Script" referent="RBX1300348"><Properties><string name="Name">Server</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/server/init.server.luau
 -- Khởi chạy Server cho Game 13: Micro-World: Toy Room
 
@@ -1343,7 +1381,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RemoteNames = require(Shared:WaitForChild("RemoteNames"))
 
+local AnalyticsManager = require(script:WaitForChild("AnalyticsManager"))
 local DataProfileService = require(script:WaitForChild("DataProfileService"))
+local LeaderboardService = require(script:WaitForChild("LeaderboardService"))
 local MapBuilder = require(script:WaitForChild("MapBuilder"))
 local MonetizationService = require(script:WaitForChild("MonetizationService"))
 local SecurityGuard = require(script:WaitForChild("SecurityGuard"))
@@ -1371,19 +1411,21 @@ local enterGameR = mkR(RemoteNames.ENTER_GAME)
 local shopR = mkR(RemoteNames.SHOP_ACTION)
 local monR = mkR(RemoteNames.MONETIZE_REQUEST)
 local langR = mkR(RemoteNames.SET_LANGUAGE)
+local gfxR = mkR(RemoteNames.SET_GRAPHICS)
 local syncR = mkR(RemoteNames.STATE_SYNC)
 local toastR = mkR(RemoteNames.TOAST_NOTIFY)
 local fxR = mkR(RemoteNames.FX_CUE)
 
 local mapFolder = MapBuilder.ensureMapBuilt()
+LeaderboardService.init(mapFolder)
 DataProfileService.init()
 DataProfileService.startAutosave(60)
 
 local notify = ToyRoomSurvivalService.notify
 
 MonetizationService.init({
-	grantCoins = function(plr: Player, amt: number)
-		DataProfileService.addCoins(plr, amt, 1)
+	grantCoins = function(plr: Player, amt: number, itemSku: string?)
+		DataProfileService.addCoins(plr, amt, 1, Enum.AnalyticsEconomyTransactionType.IAP.Name, itemSku)
 		ToyRoomSurvivalService.refresh(plr)
 	end,
 	saveNow = function(plr: Player)
@@ -1456,6 +1498,8 @@ Players.PlayerAdded:Connect(onJoin)
 Players.PlayerRemoving:Connect(function(plr: Player)
 	clearConns(plr.UserId)
 	ToyRoomSurvivalService.onPlayerRemoving(plr.UserId)
+	AnalyticsManager.cleanupPlayer(plr.UserId)
+	LeaderboardService.cleanupPlayer(plr.UserId)
 	MonetizationService.cleanupPlayer(plr.UserId)
 	DataProfileService.cleanupPlayer(plr.UserId)
 	SecurityGuard.cleanupPlayer(plr.UserId)
@@ -1544,6 +1588,18 @@ langR.OnServerEvent:Connect(function(plr: Player, langRaw: unknown)
 	end
 end)
 
+gfxR.OnServerEvent:Connect(function(plr: Player, levelRaw: unknown)
+	if not SecurityGuard.checkRateLimit(plr, "gfx", 0.25, 5) then
+		return
+	end
+	if not DataProfileService.isLoaded(plr) then
+		return
+	end
+	if levelRaw == 1 or levelRaw == 2 or levelRaw == 3 then
+		ToyRoomSurvivalService.setGraphicsQuality(plr, levelRaw :: number)
+	end
+end)
+
 RunService.Heartbeat:Connect(function(dt: number)
 	ToyRoomSurvivalService.heartbeat(math.min(dt, 0.1))
 end)
@@ -1553,7 +1609,101 @@ game:BindToClose(function()
 	DataProfileService.waitForSaves(25)
 end)
 ]]></ProtectedString></Properties>
-    <Item class="ModuleScript" referent="RBX1300338"><Properties><string name="Name">CatBrain</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300338"><Properties><string name="Name">AnalyticsManager</string><ProtectedString name="Source"><![CDATA[--!strict
+-- src/server/AnalyticsManager.luau
+-- Theo dõi phễu tân thủ 4 bước & dòng chảy Xu Nút Áo qua AnalyticsService (100% pcall, tự bỏ qua êm trong Studio).
+
+local RunService = game:GetService("RunService")
+
+export type OnboardingStep = "JoinedToyRoom" | "FirstGrappleHook" | "CollectedFirstPart" | "EscapedToKitchen"
+
+local AnalyticsManager = {}
+
+local IS_STUDIO = RunService:IsStudio()
+local CURRENCY_NAME = "ButtonCoins"
+
+local STEP_INDEX: { [OnboardingStep]: number } = {
+	JoinedToyRoom = 1,
+	FirstGrappleHook = 2,
+	CollectedFirstPart = 3,
+	EscapedToKitchen = 4,
+}
+
+local analyticsSvc: AnalyticsService? = nil
+do
+	local ok, svc = pcall(function(): AnalyticsService
+		return game:GetService("AnalyticsService")
+	end)
+	if ok then
+		analyticsSvc = svc
+	end
+end
+
+local sentSteps: { [number]: { [OnboardingStep]: boolean } } = {}
+
+function AnalyticsManager.logOnboardingStep(plr: Player, step: OnboardingStep)
+	local stepNum = STEP_INDEX[step]
+	if stepNum == nil or plr.Parent == nil then
+		return
+	end
+	local uid = plr.UserId
+	local bucket = sentSteps[uid]
+	if not bucket then
+		bucket = {}
+		sentSteps[uid] = bucket
+	end
+	if bucket[step] then
+		return
+	end
+	bucket[step] = true
+
+	if IS_STUDIO or not analyticsSvc then
+		return
+	end
+	local svc = analyticsSvc :: AnalyticsService
+	pcall(function()
+		svc:LogOnboardingFunnelStepEvent(plr, stepNum, step)
+	end)
+end
+
+function AnalyticsManager.logEconomy(
+	plr: Player,
+	flowType: Enum.AnalyticsEconomyFlowType,
+	amount: number,
+	endingBalance: number,
+	transactionType: string,
+	itemSku: string?
+)
+	if IS_STUDIO or not analyticsSvc or plr.Parent == nil then
+		return
+	end
+	local cleanAmount = math.floor(amount)
+	if cleanAmount <= 0 then
+		return
+	end
+	local cleanBalance = math.max(0, math.floor(endingBalance))
+	local svc = analyticsSvc :: AnalyticsService
+	pcall(function()
+		svc:LogEconomyEvent(plr, flowType, CURRENCY_NAME, cleanAmount, cleanBalance, transactionType, itemSku)
+	end)
+end
+
+function AnalyticsManager.logCoinSource(plr: Player, amount: number, endingBalance: number, transactionType: string, itemSku: string?)
+	AnalyticsManager.logEconomy(plr, Enum.AnalyticsEconomyFlowType.Source, amount, endingBalance, transactionType, itemSku)
+end
+
+function AnalyticsManager.logCoinSink(plr: Player, amount: number, endingBalance: number, transactionType: string, itemSku: string?)
+	AnalyticsManager.logEconomy(plr, Enum.AnalyticsEconomyFlowType.Sink, amount, endingBalance, transactionType, itemSku)
+end
+
+function AnalyticsManager.cleanupPlayer(userId: number)
+	sentSteps[userId] = nil
+end
+
+return AnalyticsManager
+]]></ProtectedString></Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX1300339"><Properties><string name="Name">CatBrain</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/server/CatBrain.luau
 -- Pha 2.1 · Não Mèo Boss (logic THUẦN, không gọi API Roblox → chạy unit test bằng `luau`).
 -- Máy trạng thái: PATROL → (nghe tiếng ồn) STALK → POUNCE → RECOVER → PATROL; dây chun → DISTRACTED.
@@ -1817,7 +1967,7 @@ end
 return CatBrain
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300339"><Properties><string name="Name">DataProfileService</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300340"><Properties><string name="Name">DataProfileService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/server/DataProfileService.luau
 -- Hồ sơ người chơi v2: DataStoreService:UpdateAsync, KHÔNG ghi đè khi tải thất bại (chống mất dữ liệu),
 -- chỉ số trọn đời + chỉ số trong ngày (nhiệm vụ), skin, thành tựu + BadgeService, lịch sử giao dịch Robux (chống cộng đôi).
@@ -1832,6 +1982,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Progression = require(Shared:WaitForChild("Progression"))
+local AnalyticsManager = require(script.Parent:WaitForChild("AnalyticsManager"))
 
 type QuestState = GameTypes.QuestState
 
@@ -1857,6 +2008,7 @@ export type StoredProfile = {
 	equippedBackpack: string,
 	achievements: { [string]: boolean },
 	purchases: { string },
+	graphicsQuality: number,
 }
 
 -- nameEn/nameVi (nếu có) được chèn làm tham số {1} theo ngôn ngữ người chơi khi hiện toast
@@ -1911,6 +2063,7 @@ local function defaultProf(): StoredProfile
 		equippedBackpack = "no_backpack",
 		achievements = {},
 		purchases = {},
+		graphicsQuality = 3,
 	}
 end
 
@@ -2009,6 +2162,7 @@ local function decode(raw: { [string]: unknown }): StoredProfile
 			end
 		end
 	end
+	p.graphicsQuality = num(raw.graphicsQuality, 1, 3) or 3
 	return p
 end
 
@@ -2189,12 +2343,28 @@ local function touch(plr: Player, p: StoredProfile)
 	syncStats(plr, p)
 end
 
--- mult: hệ số Xu (x2 pass, VIP...) chỉ áp cho phần thưởng chơi game, không áp cho quà/mã/nạp
-function DataProfileService.addCoins(plr: Player, amount: number, mult: number)
+-- mult: hệ số Xu (x2 pass, VIP, FriendBonus...) chỉ áp cho phần thưởng chơi game, không áp cho quà/mã/nạp
+function DataProfileService.addCoins(plr: Player, amount: number, mult: number, txType: string?, itemSku: string?): number
 	local p = DataProfileService.get(plr)
 	local gain = math.floor(amount * (if amount > 0 then math.max(1, mult) else 1))
 	p.coins = math.max(0, p.coins + gain)
 	touch(plr, p)
+	if gain > 0 then
+		AnalyticsManager.logCoinSource(plr, gain, p.coins, txType or Enum.AnalyticsEconomyTransactionType.Gameplay.Name, itemSku)
+	elseif gain < 0 then
+		AnalyticsManager.logCoinSink(plr, -gain, p.coins, txType or Enum.AnalyticsEconomyTransactionType.Shop.Name, itemSku)
+	end
+	return gain
+end
+
+function DataProfileService.setGraphicsQuality(plr: Player, level: number): number
+	local clamped = Progression.clampGraphicsQuality(level)
+	local p = DataProfileService.get(plr)
+	if p.graphicsQuality ~= clamped then
+		p.graphicsQuality = clamped
+		touch(plr, p)
+	end
+	return clamped
 end
 
 -- Bản sao dạng StatGoal để truyền vào Progression (bảng Luau bất biến kiểu)
@@ -2271,6 +2441,7 @@ function DataProfileService.buyUpgrade(plr: Player, upgId: string): ActionResult
 	p.coins -= cost
 	p.upgrades[upgId] = lvl + 1
 	touch(plr, p)
+	AnalyticsManager.logCoinSink(plr, cost, p.coins, Enum.AnalyticsEconomyTransactionType.Shop.Name, "upgrade_" .. upgId)
 	return { ok = true, key = "msg_upgraded", args = { lvl + 1 }, nameEn = spec.nameEn, nameVi = spec.nameVi }
 end
 
@@ -2284,7 +2455,7 @@ function DataProfileService.claimDaily(plr: Player): ActionResult
 	p.streak = streak
 	p.lastDailyDay = today
 	local rew = GameConfig.DAILY_REWARDS[streak] or GameConfig.DAILY_REWARDS[1]
-	DataProfileService.addCoins(plr, rew, 1)
+	DataProfileService.addCoins(plr, rew, 1, Enum.AnalyticsEconomyTransactionType.TimedReward.Name, "reward_daily_" .. tostring(streak))
 	return { ok = true, key = "msg_daily", args = { rew, streak } }
 end
 
@@ -2301,7 +2472,7 @@ function DataProfileService.claimQuest(plr: Player, questId: string): ActionResu
 				return { ok = false, key = "msg_quest_not", args = {} }
 			end
 			p.questsClaimed[q.id] = true
-			DataProfileService.addCoins(plr, q.reward, 1)
+			DataProfileService.addCoins(plr, q.reward, 1, Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "quest_" .. q.id)
 			return { ok = true, key = "msg_quest", args = { q.reward } }
 		end
 	end
@@ -2320,7 +2491,7 @@ function DataProfileService.redeemCode(plr: Player, rawCode: string): ActionResu
 		return { ok = false, key = "msg_code_bad", args = {} }
 	end
 	p.redeemedCodes[code] = true
-	DataProfileService.addCoins(plr, rew, 1)
+	DataProfileService.addCoins(plr, rew, 1, Enum.AnalyticsEconomyTransactionType.TimedReward.Name, "reward_code_" .. code)
 	return { ok = true, key = "msg_code_ok", args = { rew } }
 end
 
@@ -2341,10 +2512,12 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, hasPass:
 		return { ok = false, key = "msg_invalid", args = {} }
 	end
 	if not p.ownedSkins[s.id] then
+		local spentCoins = 0
 		if s.passKey ~= nil and hasPass then
 			p.ownedSkins[s.id] = true
 		elseif p.coins >= s.cost then
 			p.coins -= s.cost
+			spentCoins = s.cost
 			p.ownedSkins[s.id] = true
 		else
 			return { ok = false, key = "msg_no_coins", args = {} }
@@ -2355,6 +2528,9 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, hasPass:
 			p.equippedBackpack = s.id
 		end
 		touch(plr, p)
+		if spentCoins > 0 then
+			AnalyticsManager.logCoinSink(plr, spentCoins, p.coins, Enum.AnalyticsEconomyTransactionType.Shop.Name, "skin_" .. s.id)
+		end
 		return { ok = true, key = "msg_skin_bought", args = {}, nameEn = s.nameEn, nameVi = s.nameVi }
 	end
 	if s.kind == "rope" then
@@ -2388,7 +2564,7 @@ function DataProfileService.hasPurchase(plr: Player, purchaseId: string): boolea
 	return table.find(p.purchases, purchaseId) ~= nil
 end
 
-function DataProfileService.recordPurchase(plr: Player, purchaseId: string, coins: number): (boolean, boolean)
+function DataProfileService.recordPurchase(plr: Player, purchaseId: string, coins: number, itemSku: string?): (boolean, boolean)
 	local uid = plr.UserId
 	local p = profiles[uid]
 	if not p or writing[uid] or closing[uid] then
@@ -2432,6 +2608,9 @@ function DataProfileService.recordPurchase(plr: Player, purchaseId: string, coin
 		table.remove(p.purchases, 1)
 	end
 	syncStats(plr, p)
+	if gain > 0 then
+		AnalyticsManager.logCoinSource(plr, gain, p.coins, Enum.AnalyticsEconomyTransactionType.IAP.Name, itemSku or "iap_product")
+	end
 	return true, false
 end
 
@@ -2554,7 +2733,7 @@ end
 return DataProfileService
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300340"><Properties><string name="Name">GrappleMath</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300341"><Properties><string name="Name">GrappleMath</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/server/GrappleMath.luau
 -- Pha 1.1 · Toán móc kẹp giấy (logic THUẦN): chọn móc tốt nhất & vận tốc bay theo quỹ đạo parabol.
 
@@ -2599,7 +2778,442 @@ end
 return GrappleMath
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300341"><Properties><string name="Name">MapBuilder</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300342"><Properties><string name="Name">LeaderboardService</string><ProtectedString name="Source"><![CDATA[--!strict
+-- src/server/LeaderboardService.luau
+-- Bảng Xếp Hạng Toàn Cầu (OrderedDataStore, tách Studio/Live, pcall + retry) đặt tại góc an toàn trên tường Nam gần SpawnPad_BEDROOM.
+-- Ghi nhận Top Số Lần Thoát Hiểm & Kỷ Lục Thời Gian Thoát Hiểm (ms).
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Progression = require(Shared:WaitForChild("Progression"))
+
+export type BoardRow = {
+	userId: number,
+	name: string,
+	value: number,
+}
+
+local LeaderboardService = {}
+
+local IS_STUDIO = RunService:IsStudio()
+local STORE_PREFIX = if IS_STUDIO then "MicroWorldToyRoom_STUDIO_" else "MicroWorldToyRoom_LIVE_"
+local ESCAPES_STORE_NAME = STORE_PREFIX .. "LB_Escapes_v1"
+local FASTEST_STORE_NAME = STORE_PREFIX .. "LB_BestTime_v1"
+
+local TOP_COUNT = 10
+local REFRESH_INTERVAL_SEC = 60
+local MIN_WRITE_INTERVAL_SEC = 6
+local MAX_NAME_CACHE = 80
+local MIN_VALID_TIME_SEC = 5
+local MAX_VALID_TIME_SEC = 3600
+
+-- Tọa độ an toàn trên mặt trong WallSouth (z = 59), cách SpawnPad_BEDROOM (0, 1.1, 32) ~26 stud, không chắn bất kỳ khối hay móc nào
+local BOARD_POS = Vector3.new(6, 9.5, 58.2)
+local BOARD_SIZE = Vector3.new(22, 13, 0.8)
+
+local escapesStore: OrderedDataStore? = nil
+local fastestStore: OrderedDataStore? = nil
+local initialized = false
+
+local lastWriteAt: { [number]: number } = {}
+local nameCache: { [number]: string } = {}
+local nameCacheOrder: { number } = {}
+
+local fallbackEscapes: { BoardRow } = {}
+local fallbackFastest: { BoardRow } = {}
+
+local escapeLabels: { TextLabel } = {}
+local fastestLabels: { TextLabel } = {}
+local statusLabel: TextLabel? = nil
+
+local function resolveName(userId: number): string
+	if userId <= 0 then
+		return "Guest"
+	end
+	local online = Players:GetPlayerByUserId(userId)
+	if online then
+		nameCache[userId] = online.Name
+		return online.Name
+	end
+	local cached = nameCache[userId]
+	if cached then
+		return cached
+	end
+	local ok, result = pcall(function(): string
+		return Players:GetNameFromUserIdAsync(userId)
+	end)
+	local finalName = if ok and type(result) == "string" and #result > 0 then result else ("Player_" .. tostring(userId))
+	if nameCache[userId] == nil then
+		table.insert(nameCacheOrder, userId)
+		while #nameCacheOrder > MAX_NAME_CACHE do
+			local oldest = table.remove(nameCacheOrder, 1)
+			if oldest ~= nil then
+				nameCache[oldest] = nil
+			end
+		end
+	end
+	nameCache[userId] = finalName
+	return finalName
+end
+
+local function parseUserId(key: string): number
+	local digits = string.match(key, "(%d+)$")
+	return tonumber(digits) or 0
+end
+
+local function upsertFallback(list: { BoardRow }, userId: number, displayName: string, value: number, ascending: boolean)
+	local found = false
+	for _, row in ipairs(list) do
+		if row.userId == userId then
+			found = true
+			row.name = displayName
+			if ascending then
+				if value < row.value then
+					row.value = value
+				end
+			else
+				if value > row.value then
+					row.value = value
+				end
+			end
+			break
+		end
+	end
+	if not found then
+		table.insert(list, { userId = userId, name = displayName, value = value })
+	end
+	table.sort(list, function(a: BoardRow, b: BoardRow): boolean
+		if ascending then
+			return a.value < b.value
+		end
+		return a.value > b.value
+	end)
+	while #list > TOP_COUNT do
+		table.remove(list)
+	end
+end
+
+local function mkColumnPanel(parent: Frame, name: string, pos: UDim2, titleText: string, accent: Color3): { TextLabel }
+	local col = Instance.new("Frame")
+	col.Name = name
+	col.Position = pos
+	col.Size = UDim2.new(0.475, 0, 1, -110)
+	col.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+	col.BorderSizePixel = 0
+	col.Parent = parent
+
+	local colCorner = Instance.new("UICorner")
+	colCorner.CornerRadius = UDim.new(0, 12)
+	colCorner.Parent = col
+	local colStroke = Instance.new("UIStroke")
+	colStroke.Color = accent
+	colStroke.Thickness = 2
+	colStroke.Parent = col
+
+	local hdr = Instance.new("TextLabel")
+	hdr.Name = "Header"
+	hdr.Position = UDim2.new(0, 12, 0, 8)
+	hdr.Size = UDim2.new(1, -24, 0, 40)
+	hdr.BackgroundTransparency = 1
+	hdr.TextColor3 = accent
+	hdr.Font = Enum.Font.GothamBold
+	hdr.TextScaled = true
+	hdr.Text = titleText
+	hdr.Parent = col
+
+	local labels: { TextLabel } = {}
+	for i = 1, TOP_COUNT do
+		local row = Instance.new("TextLabel")
+		row.Name = "Row_" .. tostring(i)
+		row.Position = UDim2.new(0, 14, 0, 52 + (i - 1) * 42)
+		row.Size = UDim2.new(1, -28, 0, 38)
+		row.BackgroundColor3 = if i % 2 == 1 then Color3.fromRGB(15, 23, 42) else Color3.fromRGB(23, 33, 50)
+		row.BackgroundTransparency = 0.25
+		row.BorderSizePixel = 0
+		row.TextColor3 = if i == 1 then Color3.fromRGB(250, 204, 21) elseif i == 2 then Color3.fromRGB(226, 232, 240) elseif i == 3 then Color3.fromRGB(251, 146, 60) else Color3.fromRGB(203, 213, 225)
+		row.Font = if i <= 3 then Enum.Font.GothamBold else Enum.Font.GothamMedium
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		row.TextSize = 24
+		row.Text = string.format("  #%d   ---", i)
+		row.Parent = col
+
+		local rc = Instance.new("UICorner")
+		rc.CornerRadius = UDim.new(0, 6)
+		rc.Parent = row
+		table.insert(labels, row)
+	end
+	return labels
+end
+
+local function buildBoard3D(parentFolder: Folder)
+	local existing = parentFolder:FindFirstChild("GlobalLeaderboardBoard")
+	if existing then
+		existing:Destroy()
+	end
+
+	local model = Instance.new("Model")
+	model.Name = "GlobalLeaderboardBoard"
+
+	local framePart = Instance.new("Part")
+	framePart.Name = "BoardFrame"
+	framePart.Size = BOARD_SIZE + Vector3.new(1.2, 1.2, 0.2)
+	framePart.CFrame = CFrame.new(BOARD_POS + Vector3.new(0, 0, 0.15))
+	framePart.Color = Color3.fromRGB(140, 88, 46)
+	framePart.Material = Enum.Material.Wood
+	framePart.Anchored = true
+	framePart.CanCollide = false
+	framePart.CanTouch = false
+	framePart.CanQuery = false
+	framePart.Parent = model
+
+	local trimPart = Instance.new("Part")
+	trimPart.Name = "BoardTrim"
+	trimPart.Size = Vector3.new(BOARD_SIZE.X + 0.6, 0.45, 0.6)
+	trimPart.CFrame = CFrame.new(BOARD_POS + Vector3.new(0, BOARD_SIZE.Y / 2 + 0.4, -0.1))
+	trimPart.Color = Color3.fromRGB(250, 204, 21)
+	trimPart.Material = Enum.Material.Neon
+	trimPart.Anchored = true
+	trimPart.CanCollide = false
+	trimPart.CanTouch = false
+	trimPart.CanQuery = false
+	trimPart.Parent = model
+
+	local screenPart = Instance.new("Part")
+	screenPart.Name = "BoardScreen"
+	screenPart.Size = BOARD_SIZE
+	screenPart.CFrame = CFrame.new(BOARD_POS)
+	screenPart.Color = Color3.fromRGB(15, 23, 42)
+	screenPart.Material = Enum.Material.SmoothPlastic
+	screenPart.Anchored = true
+	screenPart.CanCollide = false
+	screenPart.CanTouch = false
+	screenPart.CanQuery = false
+	screenPart.Parent = model
+	model.PrimaryPart = screenPart
+
+	local sGui = Instance.new("SurfaceGui")
+	sGui.Name = "LeaderboardSurface"
+	sGui.Face = Enum.NormalId.Front
+	sGui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	sGui.CanvasSize = Vector2.new(1100, 650)
+	sGui.LightInfluence = 0.15
+	sGui.MaxDistance = 120
+	sGui.Parent = screenPart
+
+	local root = Instance.new("Frame")
+	root.Name = "Root"
+	root.Size = UDim2.fromScale(1, 1)
+	root.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	root.BorderSizePixel = 0
+	root.Parent = sGui
+
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.Position = UDim2.new(0, 18, 0, 10)
+	title.Size = UDim2.new(1, -36, 0, 52)
+	title.BackgroundTransparency = 1
+	title.TextColor3 = Color3.fromRGB(250, 204, 21)
+	title.Font = Enum.Font.FredokaOne
+	title.TextScaled = true
+	title.Text = "GLOBAL LEADERBOARD · BẢNG XẾP HẠNG TOÀN CẦU"
+	title.Parent = root
+
+	local sub = Instance.new("TextLabel")
+	sub.Name = "Status"
+	sub.Position = UDim2.new(0, 18, 0, 62)
+	sub.Size = UDim2.new(1, -36, 0, 26)
+	sub.BackgroundTransparency = 1
+	sub.TextColor3 = Color3.fromRGB(148, 163, 184)
+	sub.Font = Enum.Font.GothamMedium
+	sub.TextScaled = true
+	sub.Text = if IS_STUDIO then "STUDIO MODE · CHẾ ĐỘ THỬ NGHIỆM" else "LIVE TOP 10 · CẬP NHẬT MỖI 60s"
+	sub.Parent = root
+	statusLabel = sub
+
+	escapeLabels = mkColumnPanel(root, "EscapesCol", UDim2.new(0.018, 0, 0, 96), "TOP ESCAPES · SỐ LẦN THOÁT", Color3.fromRGB(56, 189, 248))
+	fastestLabels = mkColumnPanel(root, "FastestCol", UDim2.new(0.507, 0, 0, 96), "BEST TIME · KỶ LỤC THỜI GIAN", Color3.fromRGB(52, 211, 153))
+
+	model.Parent = parentFolder
+end
+
+local function renderColumn(labels: { TextLabel }, rows: { BoardRow }, isTime: boolean)
+	for i = 1, TOP_COUNT do
+		local lbl = labels[i]
+		if not lbl or lbl.Parent == nil then
+			continue
+		end
+		local row = rows[i]
+		if row then
+			local shortName = if #row.name > 16 then (string.sub(row.name, 1, 15) .. "…") else row.name
+			local valTxt = if isTime then Progression.formatEscapeTime(row.value / 1000) else (tostring(row.value) .. "x")
+			lbl.Text = string.format("  #%d  %-16s  %s", i, shortName, valTxt)
+		else
+			lbl.Text = string.format("  #%d  ---", i)
+		end
+	end
+end
+
+local function fetchOrdered(ods: OrderedDataStore?, ascending: boolean, minValue: number?): { BoardRow }?
+	if not ods then
+		return nil
+	end
+	for attempt = 1, 3 do
+		local ok, pagesOrErr = pcall(function(): DataStorePages
+			return ods:GetSortedAsync(ascending, TOP_COUNT, minValue)
+		end)
+		if ok and pagesOrErr then
+			local rawPage: { unknown } = pagesOrErr:GetCurrentPage()
+			local rows: { BoardRow } = {}
+			for _, rawItem in ipairs(rawPage) do
+				if type(rawItem) == "table" then
+					local item = rawItem :: { key: unknown, value: unknown }
+					if type(item.key) == "string" and type(item.value) == "number" then
+						local uid = parseUserId(item.key)
+						local val = math.floor(item.value)
+						if uid > 0 and val > 0 then
+							table.insert(rows, {
+								userId = uid,
+								name = resolveName(uid),
+								value = val,
+							})
+						end
+					end
+				end
+			end
+			return rows
+		end
+		if attempt < 3 then
+			task.wait(0.5 * attempt)
+		end
+	end
+	return nil
+end
+
+function LeaderboardService.refreshBoard()
+	local escRows = fetchOrdered(escapesStore, false, 1)
+	local fastRows = fetchOrdered(fastestStore, true, MIN_VALID_TIME_SEC * 1000)
+	if escRows and #escRows > 0 then
+		renderColumn(escapeLabels, escRows, false)
+	else
+		renderColumn(escapeLabels, fallbackEscapes, false)
+	end
+	if fastRows and #fastRows > 0 then
+		renderColumn(fastestLabels, fastRows, true)
+	else
+		renderColumn(fastestLabels, fallbackFastest, true)
+	end
+	local sub = statusLabel
+	if sub and sub.Parent ~= nil then
+		if escapesStore == nil then
+			sub.Text = "SESSION BOARD · BẢNG TẠM TRONG PHIÊN"
+		elseif IS_STUDIO then
+			sub.Text = "STUDIO LEADERBOARD · TOP 10"
+		else
+			sub.Text = "GLOBAL TOP 10 · LIVE"
+		end
+	end
+end
+
+local function updateOrderedWithRetry(ods: OrderedDataStore, key: string, transform: (number?) -> number)
+	for attempt = 1, 3 do
+		local ok = pcall(function()
+			ods:UpdateAsync(key, function(oldVal: number?, _keyInfo: DataStoreKeyInfo): (number, { number }?, {}?)
+				return transform(oldVal), nil, nil
+			end)
+		end)
+		if ok then
+			return
+		end
+		if attempt < 3 then
+			task.wait(0.5 * attempt)
+		end
+	end
+end
+
+function LeaderboardService.recordEscape(plr: Player, totalEscapes: number, durationSec: number)
+	local uid = plr.UserId
+	local cleanEscapes = math.max(1, math.floor(totalEscapes))
+	local validTime = durationSec >= MIN_VALID_TIME_SEC and durationSec <= MAX_VALID_TIME_SEC
+	local timeMs = if validTime then math.floor(durationSec * 1000 + 0.5) else 0
+
+	upsertFallback(fallbackEscapes, uid, plr.Name, cleanEscapes, false)
+	if validTime and timeMs > 0 then
+		upsertFallback(fallbackFastest, uid, plr.Name, timeMs, true)
+	end
+	renderColumn(escapeLabels, fallbackEscapes, false)
+	renderColumn(fastestLabels, fallbackFastest, true)
+
+	if uid <= 0 then
+		return
+	end
+	local now = os.clock()
+	local prevWrite = lastWriteAt[uid]
+	if prevWrite and (now - prevWrite) < MIN_WRITE_INTERVAL_SEC then
+		return
+	end
+	lastWriteAt[uid] = now
+
+	local key = "u_" .. tostring(uid)
+	local escDs = escapesStore
+	local fastDs = fastestStore
+	task.spawn(function()
+		if escDs then
+			updateOrderedWithRetry(escDs, key, function(oldVal: number?): number
+				return math.max(if oldVal ~= nil then oldVal else 0, cleanEscapes)
+			end)
+		end
+		if fastDs and validTime and timeMs > 0 then
+			updateOrderedWithRetry(fastDs, key, function(oldVal: number?): number
+				if oldVal ~= nil and oldVal > 0 and oldVal <= timeMs then
+					return oldVal
+				end
+				return timeMs
+			end)
+		end
+	end)
+end
+
+function LeaderboardService.init(mapFolder: Folder)
+	if initialized then
+		return
+	end
+	initialized = true
+	buildBoard3D(mapFolder)
+
+	local okEsc, dsEsc = pcall(function(): OrderedDataStore
+		return DataStoreService:GetOrderedDataStore(ESCAPES_STORE_NAME)
+	end)
+	if okEsc then
+		escapesStore = dsEsc
+	end
+	local okFast, dsFast = pcall(function(): OrderedDataStore
+		return DataStoreService:GetOrderedDataStore(FASTEST_STORE_NAME)
+	end)
+	if okFast then
+		fastestStore = dsFast
+	end
+
+	task.spawn(function()
+		LeaderboardService.refreshBoard()
+		while true do
+			task.wait(REFRESH_INTERVAL_SEC)
+			LeaderboardService.refreshBoard()
+		end
+	end)
+end
+
+function LeaderboardService.cleanupPlayer(userId: number)
+	lastWriteAt[userId] = nil
+end
+
+return LeaderboardService
+]]></ProtectedString></Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX1300343"><Properties><string name="Name">MapBuilder</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/server/MapBuilder.luau
 -- Dựng Phòng Ngủ + Nhà Bếp Khổng Lồ từ MapLayout (tự sinh từ tools/map_data.py) rồi gắn hiệu ứng:
 -- móc kẹp có Attachment cho dây Beam, lốc bụi hút vào trong quanh robot (Pha 2.2), đèn linh kiện, âm thanh phím đàn,
@@ -2908,7 +3522,7 @@ end
 return MapBuilder
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300342"><Properties><string name="Name">MonetizationService</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300344"><Properties><string name="Name">MonetizationService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/server/MonetizationService.luau
 -- GamePass/DevProduct F2P với chốt chặn LIVE (assetId <= 0 thì không bao giờ gọi Marketplace),
 -- ghi PurchaseId vào DataStore trước khi trả PurchaseGranted (không cộng đôi sau khi server khởi động lại).
@@ -2921,13 +3535,13 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 
 export type Hooks = {
-	grantCoins: (player: Player, amount: number) -> (),
+	grantCoins: (player: Player, amount: number, itemSku: string?) -> (),
 	saveNow: (player: Player) -> (),
 	distractCat: (player: Player) -> boolean,
 	canDistractCat: (player: Player) -> boolean,
 	notify: (player: Player, key: string, args: { string | number }) -> (),
 	hasPurchase: (player: Player, purchaseId: string) -> boolean,
-	recordPurchase: (player: Player, purchaseId: string, coins: number) -> (boolean, boolean),
+	recordPurchase: (player: Player, purchaseId: string, coins: number, itemSku: string?) -> (boolean, boolean),
 	isLoaded: (player: Player) -> boolean,
 	canPersistPurchase: (player: Player) -> boolean,
 	refresh: (player: Player) -> (),
@@ -2986,7 +3600,7 @@ function MonetizationService.init(hooks: Hooks)
 			if prod.assetId > 0 and prod.assetId == info.ProductId then
 				local coinGrant = if prodKey == "distract_cat" then 0 else prod.coins
 				-- Ghi biên nhận (+ Xu) bền vững vào DataStore TRƯỚC khi thực thi hiệu ứng hoặc trả PurchaseGranted
-				local savedOk, already = hooks.recordPurchase(plr, info.PurchaseId, coinGrant)
+				local savedOk, already = hooks.recordPurchase(plr, info.PurchaseId, coinGrant, "iap_" .. prodKey)
 				if not savedOk then
 					return Enum.ProductPurchaseDecision.NotProcessedYet
 				end
@@ -2999,7 +3613,7 @@ function MonetizationService.init(hooks: Hooks)
 								warn("[MonetizationService] Loi distractCat:", triggered)
 							end
 							-- Hoàn Xu dự phòng + lưu ngay xuống DataStore nếu đội vừa thoát phòng đúng lúc thanh toán xong
-							hooks.grantCoins(plr, 120)
+							hooks.grantCoins(plr, 120, "iap_refund_" .. prodKey)
 							hooks.saveNow(plr)
 							refunded = true
 						end
@@ -3110,7 +3724,7 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 						return
 					end
 				else
-					hooks.grantCoins(plr, prod.coins)
+					hooks.grantCoins(plr, prod.coins, "studio_" .. key)
 				end
 				hooks.notify(plr, "msg_studio_product", { label(hooks, plr, prod.nameEn, prod.nameVi) })
 			else
@@ -3138,7 +3752,7 @@ end
 return MonetizationService
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300343"><Properties><string name="Name">MovementValidator</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300345"><Properties><string name="Name">MovementValidator</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/server/MovementValidator.luau
 -- Pha 5.1 · Chống hack dịch chuyển (logic THUẦN → fuzz-test bằng `luau`).
 -- Server lấy mẫu vị trí nhân vật ~10 lần/giây. Nếu quãng đường vượt giới hạn vật lý
@@ -3233,7 +3847,7 @@ end
 return MovementValidator
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300344"><Properties><string name="Name">SecurityGuard</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300346"><Properties><string name="Name">SecurityGuard</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/server/SecurityGuard.luau
 -- Chống Exploit & Rate-Limit trượt cho Game 13: Micro-World: Toy Room
 
@@ -3296,7 +3910,7 @@ end
 return SecurityGuard
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300345"><Properties><string name="Name">ToyRoomSurvivalService</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300347"><Properties><string name="Name">ToyRoomSurvivalService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/server/ToyRoomSurvivalService.luau
 -- Gameplay Game 13: móc kẹp giấy có dây Beam 3D (Pha 1.1), phím đàn lò xo (Pha 1.2), Mèo Boss nghe tiếng ồn → rình → vồ (Pha 2.1),
 -- lốc bụi Máy Hút Bụi / Robot Lau Nhà (Pha 2.2), Nút Áo Vàng + trượt thước kẻ (Pha 3.1), Nhà Bếp Khổng Lồ (Pha 3.2),
@@ -3313,9 +3927,11 @@ local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local Progression = require(Shared:WaitForChild("Progression"))
 
+local AnalyticsManager = require(script.Parent:WaitForChild("AnalyticsManager"))
 local CatBrain = require(script.Parent:WaitForChild("CatBrain"))
 local DataProfileService = require(script.Parent:WaitForChild("DataProfileService"))
 local GrappleMath = require(script.Parent:WaitForChild("GrappleMath"))
+local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardService"))
 local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 local MovementValidator = require(script.Parent:WaitForChild("MovementValidator"))
 
@@ -3375,6 +3991,8 @@ local stoveTimer = GameConfig.STOVE_OFF_SEC
 local stoveHot = false
 local escapeToken = 0
 local clockNow = 0.0
+local runStartClock = 0.0
+local activeRunStarted = false
 local syncAccum = 0.0
 local acAccum = 0.0
 local goldAccum = 0.0
@@ -3384,6 +4002,35 @@ end
 
 local pstate: { [number]: PState } = {}
 local activeRopes: { [number]: { Attachment } } = {}
+local friendPairs: { [number]: { [number]: boolean } } = {}
+local friendCounts: { [number]: number } = {}
+
+local function recountFriends(userId: number): number
+	local map = friendPairs[userId]
+	if not map then
+		friendCounts[userId] = 0
+		return 0
+	end
+	local count = 0
+	for _ in pairs(map) do
+		count += 1
+	end
+	friendCounts[userId] = count
+	return count
+end
+
+local function totalCoinMultiplier(plr: Player): number
+	return MonetizationService.coinMultiplier(plr) * Progression.friendCoinMultiplier(friendCounts[plr.UserId] or 0)
+end
+
+local function hasActivePlayer(): boolean
+	for _, st in pairs(pstate) do
+		if not st.inLobby then
+			return true
+		end
+	end
+	return false
+end
 
 local function clearPlayerRopes(userId: number)
 	local list = activeRopes[userId]
@@ -3654,6 +4301,8 @@ local function syncPlayer(plr: Player)
 			streak = prof.streak,
 			loaded = DataProfileService.isLoaded(plr),
 			inLobby = st.inLobby,
+			friendBonusPct = Progression.friendBonusPct(friendCounts[plr.UserId] or 0),
+			graphicsQuality = prof.graphicsQuality,
 		},
 		bannerEn = bannerFn("en"),
 		bannerVi = bannerFn("vi"),
@@ -3739,6 +4388,8 @@ local function resetRun()
 	clearAllRopes()
 	collected = {}
 	phase = "SCAVENGE"
+	runStartClock = clockNow
+	activeRunStarted = hasActivePlayer()
 	vacuumTimer = GameConfig.VACUUM_INTERVAL
 	vacuumActive = false
 	cleanerAngle = 0.0
@@ -3820,6 +4471,8 @@ local function doEscape()
 		end
 	end
 	local wasKitchen = room == "KITCHEN"
+	local escapeDuration = math.max(0, clockNow - runStartClock)
+	local escapeSku = "escape_" .. string.lower(room)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local st = pstate[plr.UserId]
 		if st and st.inLobby then
@@ -3831,11 +4484,14 @@ local function doEscape()
 				char:ScaleTo(1.0)
 			end)
 		end
-		DataProfileService.addCoins(plr, GameConfig.ESCAPE_REWARD, MonetizationService.coinMultiplier(plr))
+		DataProfileService.addCoins(plr, GameConfig.ESCAPE_REWARD, totalCoinMultiplier(plr), Enum.AnalyticsEconomyTransactionType.Gameplay.Name, escapeSku)
 		bump(plr, "escapes", 1)
 		if wasKitchen then
 			bump(plr, "kitchenEscapes", 1)
 		end
+		local totalEscapes = DataProfileService.get(plr).stats.escapes or 1
+		LeaderboardService.recordEscape(plr, totalEscapes, escapeDuration)
+		AnalyticsManager.logOnboardingStep(plr, "EscapedToKitchen")
 		fx(plr, "shake", 0.6)
 	end
 	setBanner("msg_escaped", { GameConfig.ESCAPE_REWARD })
@@ -4023,10 +4679,56 @@ function ToyRoomSurvivalService.handleEnterGame(plr: Player)
 	end
 	st.inLobby = false
 	st.hp = GameConfig.STARTING_HP
+	if not activeRunStarted and collectedCount() == 0 then
+		runStartClock = clockNow
+		activeRunStarted = true
+	end
 	local idx = table.find(Players:GetPlayers(), plr) or 1
 	local offset = Vector3.new((idx - 1) % 2 * 4 - 2, 0, math.floor((idx - 1) / 2) * 4)
 	teleportPlayer(plr, spawnPos(room) + offset)
 	syncPlayer(plr)
+end
+
+local function refreshFriendsForJoin(plr: Player)
+	local uid = plr.UserId
+	friendPairs[uid] = {}
+	friendCounts[uid] = 0
+	if uid <= 0 then
+		return
+	end
+	task.spawn(function()
+		for _, other in ipairs(Players:GetPlayers()) do
+			if plr.Parent == nil or friendPairs[uid] == nil then
+				return
+			end
+			local otherId = other.UserId
+			if other ~= plr and otherId > 0 and friendPairs[otherId] ~= nil then
+				local ok, isFriend = pcall(function(): boolean
+					return plr:IsFriendsWithAsync(otherId)
+				end)
+				if ok and isFriend == true and plr.Parent ~= nil and other.Parent ~= nil then
+					local myMap = friendPairs[uid]
+					local otherMap = friendPairs[otherId]
+					if myMap and otherMap then
+						local prevMyPct = Progression.friendBonusPct(friendCounts[uid] or 0)
+						local prevOtherPct = Progression.friendBonusPct(friendCounts[otherId] or 0)
+						myMap[otherId] = true
+						otherMap[uid] = true
+						local newMyPct = Progression.friendBonusPct(recountFriends(uid))
+						local newOtherPct = Progression.friendBonusPct(recountFriends(otherId))
+						if newMyPct > prevMyPct then
+							ToyRoomSurvivalService.notify(plr, "msg_friend_bonus", { newMyPct })
+						end
+						if newOtherPct > prevOtherPct then
+							ToyRoomSurvivalService.notify(other, "msg_friend_bonus", { newOtherPct })
+						end
+						syncPlayer(plr)
+						syncPlayer(other)
+					end
+				end
+			end
+		end
+	end)
 end
 
 function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
@@ -4046,6 +4748,8 @@ function ToyRoomSurvivalService.onPlayerAdded(plr: Player)
 		rulerStart = 0,
 		inLobby = true,
 	}
+	AnalyticsManager.logOnboardingStep(plr, "JoinedToyRoom")
+	refreshFriendsForJoin(plr)
 	if plr.Character then
 		ToyRoomSurvivalService.onCharacterAdded(plr)
 	end
@@ -4058,6 +4762,18 @@ end
 function ToyRoomSurvivalService.onPlayerRemoving(userId: number)
 	clearPlayerRopes(userId)
 	pstate[userId] = nil
+	friendPairs[userId] = nil
+	friendCounts[userId] = nil
+	for otherId, map in pairs(friendPairs) do
+		if map[userId] then
+			map[userId] = nil
+			recountFriends(otherId)
+			local other = Players:GetPlayerByUserId(otherId)
+			if other then
+				syncPlayer(other)
+			end
+		end
+	end
 	local brain = catBrain
 	if brain and brain.targetId == userId and brain.state == "STALK" then
 		brain.state = "RECOVER"
@@ -4070,6 +4786,11 @@ function ToyRoomSurvivalService.setLanguage(plr: Player, lang: Lang)
 	if st then
 		st.lang = lang
 	end
+	syncPlayer(plr)
+end
+
+function ToyRoomSurvivalService.setGraphicsQuality(plr: Player, level: number)
+	DataProfileService.setGraphicsQuality(plr, level)
 	syncPlayer(plr)
 end
 
@@ -4170,6 +4891,7 @@ function ToyRoomSurvivalService.handleGrapple(plr: Player)
 		end)
 	end
 	makeNoise(plr, hrp.Position, GameConfig.NOISE_GRAPPLE, false)
+	AnalyticsManager.logOnboardingStep(plr, "FirstGrappleHook")
 	syncPlayer(plr)
 end
 
@@ -4246,14 +4968,15 @@ function ToyRoomSurvivalService.handleCollectOrBuild(plr: Player)
 	if not pos then
 		return
 	end
-	local mult = MonetizationService.coinMultiplier(plr)
+	local mult = totalCoinMultiplier(plr)
 	local list = roomParts()
 	for _, spec in ipairs(list) do
 		local p = find("Part_" .. spec.id)
 		if not collected[spec.id] and p and (pos - p.Position).Magnitude <= GameConfig.PART_GRAB_RANGE then
 			collected[spec.id] = true
 			p.Transparency = 0.88
-			DataProfileService.addCoins(plr, GameConfig.PART_REWARD, mult)
+			DataProfileService.addCoins(plr, GameConfig.PART_REWARD, mult, Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "part_" .. spec.id)
+			AnalyticsManager.logOnboardingStep(plr, "CollectedFirstPart")
 			makeNoise(plr, pos, GameConfig.NOISE_COLLECT, false)
 			local count, total = collectedCount(), #list
 			setBanner("hud_parts", { count, total })
@@ -4508,6 +5231,10 @@ local function updatePlayers(dt: number)
 		if st and hrp then
 			if st.inLobby and safeLobby and not inZone(safeLobby, hrp.Position) then
 				st.inLobby = false
+				if not activeRunStarted and collectedCount() == 0 then
+					runStartClock = clockNow
+					activeRunStarted = true
+				end
 			end
 			st.grappleCd = math.max(0, st.grappleCd - dt)
 			st.bandCd = math.max(0, st.bandCd - dt)
@@ -4541,7 +5268,7 @@ local function updatePlayers(dt: number)
 				end
 				if rulerBottom and st.rulerStart > 0 and inZone(rulerBottom, pos) then
 					if clockNow - st.rulerStart <= GameConfig.RULER_MAX_SEC then
-						DataProfileService.addCoins(plr, GameConfig.RULER_REWARD, MonetizationService.coinMultiplier(plr))
+						DataProfileService.addCoins(plr, GameConfig.RULER_REWARD, totalCoinMultiplier(plr), Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "ruler_ride")
 						bump(plr, "rulerRides", 1)
 						ToyRoomSurvivalService.notify(plr, "msg_ruler_ride", { GameConfig.RULER_REWARD })
 					end
@@ -4565,7 +5292,7 @@ local function updateGoldButtons()
 				if g.room == room and not g.taken and (hrp.Position - g.part.Position).Magnitude <= GameConfig.GOLD_BUTTON_RADIUS then
 					g.taken = true
 					g.part.Transparency = 1
-					DataProfileService.addCoins(plr, GameConfig.GOLD_BUTTON_REWARD, MonetizationService.coinMultiplier(plr))
+					DataProfileService.addCoins(plr, GameConfig.GOLD_BUTTON_REWARD, totalCoinMultiplier(plr), Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "gold_button")
 					bump(plr, "goldButtons", 1)
 					ToyRoomSurvivalService.notify(plr, "msg_gold_button", { GameConfig.GOLD_BUTTON_REWARD, goldLeft() })
 				end
@@ -4648,8 +5375,8 @@ return ToyRoomSurvivalService
     </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="RBX1300356"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX1300357"><Properties><string name="Name">StarterPlayerScripts</string></Properties>
-    <Item class="LocalScript" referent="RBX1300351"><Properties><string name="Name">Client</string><ProtectedString name="Source"><![CDATA[--!strict
+  <Item class="StarterPlayer" referent="RBX1300359"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX1300360"><Properties><string name="Name">StarterPlayerScripts</string></Properties>
+    <Item class="LocalScript" referent="RBX1300354"><Properties><string name="Name">Client</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/client/init.client.luau
 -- Khởi chạy Client cho Game 13: Micro-World: Toy Room
 
@@ -4671,19 +5398,27 @@ HudController.init({
 	shopAction = wr(RemoteNames.SHOP_ACTION),
 	monetizeRequest = wr(RemoteNames.MONETIZE_REQUEST),
 	setLanguage = wr(RemoteNames.SET_LANGUAGE),
+	setGraphics = wr(RemoteNames.SET_GRAPHICS),
 	stateSync = wr(RemoteNames.STATE_SYNC),
 	toastNotify = wr(RemoteNames.TOAST_NOTIFY),
 	fxCue = wr(RemoteNames.FX_CUE),
 })
 ]]></ProtectedString></Properties>
-    <Item class="ModuleScript" referent="RBX1300347"><Properties><string name="Name">EffectsAndAudioController</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300349"><Properties><string name="Name">EffectsAndAudioController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/client/EffectsAndAudioController.luau
 -- SFX + hiệu ứng màn hình (rung camera, nháy sáng) cho Game 13: Micro-World: Toy Room
 
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Progression = require(Shared:WaitForChild("Progression"))
 
 local EffectsAndAudioController = {}
 
@@ -4691,6 +5426,7 @@ local sfxEnabled = true
 local sfxVolume = 0.45
 local bgmVolume = 0.22
 local reduceMotion = false
+local graphicsQuality = 3
 local bgmSound: Sound? = nil
 local flashFrame: Frame? = nil
 local shakeLeft = 0
@@ -4781,6 +5517,53 @@ end
 
 function EffectsAndAudioController.isReduceMotion(): boolean
 	return reduceMotion
+end
+
+local function applyGraphicsQuality(level: number)
+	pcall(function()
+		Lighting.GlobalShadows = level >= 3
+	end)
+	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+	if atmo then
+		atmo.Density = if level == 1 then 0.08 elseif level == 2 then 0.16 else 0.22
+	end
+	local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
+	if bloom then
+		bloom.Enabled = level >= 2
+		bloom.Intensity = if level == 2 then 0.35 else 0.55
+	end
+	local rays = Lighting:FindFirstChildOfClass("SunRaysEffect")
+	if rays then
+		rays.Enabled = level >= 3
+	end
+	local cc = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
+	if cc then
+		cc.Enabled = level >= 2
+	end
+	local mapFolder = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
+	if mapFolder then
+		local allowDecor = level >= 2
+		for _, inst in ipairs(mapFolder:GetDescendants()) do
+			if inst:IsA("ParticleEmitter") then
+				if inst.Name == "Sparkle" or inst.Name == "DustSparks" then
+					inst.Enabled = allowDecor
+				end
+			elseif inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
+				inst.Enabled = allowDecor
+			end
+		end
+	end
+end
+
+function EffectsAndAudioController.setGraphicsQuality(level: number): number
+	local clamped = Progression.clampGraphicsQuality(level)
+	graphicsQuality = clamped
+	applyGraphicsQuality(clamped)
+	return clamped
+end
+
+function EffectsAndAudioController.getGraphicsQuality(): number
+	return graphicsQuality
 end
 
 local function play(id: string, pitch: number, volume: number)
@@ -4893,7 +5676,302 @@ end
 return EffectsAndAudioController
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300348"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300350"><Properties><string name="Name">FtueGuideController</string><ProtectedString name="Source"><![CDATA[--!strict
+-- src/client/FtueGuideController.luau
+-- FTUE trực quan 60 giây đầu (Client-only): Highlight nhẹ lên điểm móc kẹp giấy / linh kiện gần nhất
+-- kèm nhắc ngắn 1 dòng song ngữ EN/VI, tự tắt sau lần móc & nhặt đầu tiên (hoặc hết 60s), tôn trọng ReduceMotion.
+-- 0 Instance.new trong Heartbeat/RenderStepped.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local GameTypes = require(Shared:WaitForChild("GameTypes"))
+local Localization = require(Shared:WaitForChild("Localization"))
+local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
+
+type StatePayload = GameTypes.StatePayload
+type RoomId = GameTypes.RoomId
+type Lang = Localization.Lang
+type Rect = HudLayout.Rect
+
+type AnchorRef = { part: BasePart, room: RoomId }
+
+local FtueGuideController = {}
+
+local FTUE_DURATION_SEC = 60
+local HIGHLIGHT_NAME = "ToyRoomFtueHighlight"
+
+local highlight: Highlight? = nil
+local hintLabel: TextLabel? = nil
+
+local cachedMap: Folder? = nil
+local anchorRefs: { AnchorRef } = {}
+local partById: { [string]: BasePart } = {}
+
+local startedAt = 0.0
+local finished = false
+local didGrapple = false
+local didCollect = false
+local lastRoom: RoomId? = nil
+local knownCollected: { [string]: boolean } = {}
+local scanAccum = 0.0
+local pulseTime = 0.0
+
+local function roomOfInstance(inst: Instance): RoomId
+	if inst:FindFirstAncestor("Kitchen") then
+		return "KITCHEN"
+	end
+	return "BEDROOM"
+end
+
+local function ensureCache()
+	local folder = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
+	if not (folder and folder:IsA("Folder")) then
+		return
+	end
+	if cachedMap == folder then
+		return
+	end
+	cachedMap = folder
+	anchorRefs = {}
+	partById = {}
+	for _, d in ipairs(folder:GetDescendants()) do
+		if d:IsA("BasePart") then
+			if string.sub(d.Name, 1, 16) == "PaperclipAnchor_" then
+				table.insert(anchorRefs, { part = d, room = roomOfInstance(d) })
+			elseif string.sub(d.Name, 1, 5) == "Part_" then
+				partById[string.sub(d.Name, 6)] = d
+			end
+		end
+	end
+end
+
+local function hideVisuals()
+	local hl = highlight
+	if hl then
+		hl.Enabled = false
+		hl.Adornee = nil
+	end
+	local lbl = hintLabel
+	if lbl then
+		lbl.Visible = false
+	end
+end
+
+local function getMyPos(): Vector3?
+	local char = Players.LocalPlayer.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if hrp and hrp:IsA("BasePart") then
+		return hrp.Position
+	end
+	return nil
+end
+
+local function nearestAnchor(room: RoomId, myPos: Vector3): BasePart?
+	local best: BasePart? = nil
+	local bestDist = math.huge
+	for _, a in ipairs(anchorRefs) do
+		if a.room == room and a.part.Parent ~= nil then
+			local d = (a.part.Position - myPos).Magnitude
+			if d < bestDist then
+				bestDist = d
+				best = a.part
+			end
+		end
+	end
+	return best
+end
+
+local function nearestUncollectedPart(st: StatePayload, myPos: Vector3): BasePart?
+	local best: BasePart? = nil
+	local bestDist = math.huge
+	for _, p in ipairs(st.parts) do
+		if not p.collected then
+			local partInst = partById[p.id]
+			if partInst and partInst.Parent ~= nil then
+				local d = (partInst.Position - myPos).Magnitude
+				if d < bestDist then
+					bestDist = d
+					best = partInst
+				end
+			end
+		end
+	end
+	return best
+end
+
+function FtueGuideController.init(gui: ScreenGui)
+	local oldHl = Workspace:FindFirstChild(HIGHLIGHT_NAME)
+	if oldHl then
+		oldHl:Destroy()
+	end
+	local hl = Instance.new("Highlight")
+	hl.Name = HIGHLIGHT_NAME
+	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	hl.FillColor = Color3.fromRGB(250, 204, 21)
+	hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+	hl.FillTransparency = 0.65
+	hl.OutlineTransparency = 0.12
+	hl.Enabled = false
+	hl.Parent = Workspace
+	highlight = hl
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "FtueHint"
+	lbl.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	lbl.BackgroundTransparency = 0.12
+	lbl.TextColor3 = Color3.fromRGB(254, 240, 138)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextScaled = true
+	lbl.Text = ""
+	lbl.Visible = false
+	lbl.ZIndex = 4
+	lbl.Parent = gui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = lbl
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(250, 204, 21)
+	stroke.Thickness = 1.5
+	stroke.Parent = lbl
+	local tc = Instance.new("UITextSizeConstraint")
+	tc.MinTextSize = 9
+	tc.MaxTextSize = 14
+	tc.Parent = lbl
+
+	hintLabel = lbl
+	ensureCache()
+end
+
+function FtueGuideController.layout(r: Rect)
+	local lbl = hintLabel
+	if not lbl then
+		return
+	end
+	lbl.Position = UDim2.fromOffset(r.x, r.y)
+	lbl.Size = UDim2.fromOffset(r.w, r.h)
+end
+
+function FtueGuideController.onState(st: StatePayload, lang: Lang, inTitle: boolean)
+	if finished then
+		return
+	end
+	if inTitle or st.playerData.inLobby then
+		hideVisuals()
+		return
+	end
+	if startedAt == 0 then
+		startedAt = os.clock()
+		lastRoom = st.room
+		knownCollected = {}
+		for _, p in ipairs(st.parts) do
+			knownCollected[p.id] = p.collected
+		end
+	elseif lastRoom ~= st.room then
+		lastRoom = st.room
+		knownCollected = {}
+		for _, p in ipairs(st.parts) do
+			knownCollected[p.id] = p.collected
+		end
+	else
+		for _, p in ipairs(st.parts) do
+			if p.collected and knownCollected[p.id] == false then
+				didCollect = true
+			end
+			knownCollected[p.id] = p.collected
+		end
+	end
+
+	if st.playerData.grappleCooldown > 0 then
+		didGrapple = true
+	end
+
+	if (didGrapple and didCollect) or (os.clock() - startedAt >= FTUE_DURATION_SEC) then
+		finished = true
+		hideVisuals()
+		return
+	end
+
+	local lbl = hintLabel
+	if lbl and lbl.Visible then
+		lbl.Text = Localization.t(lang, if not didGrapple then "hud_ftue_hook" else "hud_ftue_part")
+	end
+end
+
+function FtueGuideController.step(dt: number, st: StatePayload?, lang: Lang, inTitle: boolean, reduceMotion: boolean)
+	if finished then
+		return
+	end
+	if inTitle or not st or st.playerData.inLobby then
+		hideVisuals()
+		return
+	end
+	if startedAt > 0 and (os.clock() - startedAt >= FTUE_DURATION_SEC) then
+		finished = true
+		hideVisuals()
+		return
+	end
+
+	local hl = highlight
+	local lbl = hintLabel
+	if not hl or not lbl then
+		return
+	end
+
+	if not reduceMotion and hl.Enabled then
+		pulseTime += dt
+		hl.FillTransparency = 0.62 + 0.14 * math.sin(pulseTime * 4.2)
+		hl.OutlineTransparency = 0.1 + 0.12 * math.abs(math.sin(pulseTime * 2.1))
+	else
+		hl.FillTransparency = 0.65
+		hl.OutlineTransparency = 0.12
+	end
+
+	scanAccum += dt
+	if scanAccum < 0.25 then
+		return
+	end
+	scanAccum = 0
+
+	ensureCache()
+	local myPos = getMyPos()
+	if not myPos then
+		hideVisuals()
+		return
+	end
+
+	local target: BasePart? = nil
+	local promptKey: string
+	if not didGrapple then
+		target = nearestAnchor(st.room, myPos)
+		promptKey = "hud_ftue_hook"
+		hl.FillColor = Color3.fromRGB(250, 204, 21)
+	else
+		target = nearestUncollectedPart(st, myPos)
+		promptKey = "hud_ftue_part"
+		hl.FillColor = if target then target.Color else Color3.fromRGB(56, 189, 248)
+	end
+
+	if target then
+		if hl.Adornee ~= target then
+			hl.Adornee = target
+		end
+		hl.Enabled = true
+		lbl.Text = Localization.t(lang, promptKey)
+		lbl.Visible = true
+	else
+		hideVisuals()
+	end
+end
+
+return FtueGuideController
+]]></ProtectedString></Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX1300351"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/client/HudController.luau
 -- HUD song ngữ PC & Mobile (Pha 4.1): bố cục do HudLayout tính (≤392px vẫn bấm được [E]/[F]/[R]),
 -- thanh tiếng ồn + trạng thái Mèo Boss, cửa hàng nhiều mục (nhiệm vụ, quà ngày, nâng cấp,
@@ -4915,6 +5993,7 @@ local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 local Progression = require(Shared:WaitForChild("Progression"))
 
 local Effects = require(script.Parent:WaitForChild("EffectsAndAudioController"))
+local FtueGuideController = require(script.Parent:WaitForChild("FtueGuideController"))
 local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
 local WaypointController = require(script.Parent:WaitForChild("WaypointController"))
 
@@ -4931,6 +6010,7 @@ export type ClientRemotes = {
 	shopAction: RemoteEvent,
 	monetizeRequest: RemoteEvent,
 	setLanguage: RemoteEvent,
+	setGraphics: RemoteEvent,
 	stateSync: RemoteEvent,
 	toastNotify: RemoteEvent,
 	fxCue: RemoteEvent,
@@ -5179,6 +6259,7 @@ function HudController.init(remotes: ClientRemotes)
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = plr:WaitForChild("PlayerGui")
 	Effects.init(gui)
+	FtueGuideController.init(gui)
 
 	-- ===== Thanh trên =====
 	local top = Instance.new("Frame")
@@ -5440,12 +6521,13 @@ function HudController.init(remotes: ClientRemotes)
 	helpText.AutomaticSize = Enum.AutomaticSize.Y
 	helpText.Size = UDim2.new(1, -8, 0, 0)
 
-	-- Cài đặt: Ngôn ngữ, Nhạc nền, SFX, Giảm chuyển động, Cách chơi
+	-- Cài đặt: Ngôn ngữ, Nhạc nền, SFX, Giảm chuyển động, Mức Đồ Họa, Cách chơi
 	local setLangRow = mkRow(settingsList, 1, COL.slate)
 	local setBgmRow = mkRow(settingsList, 2, COL.blue)
 	local setSfxRow = mkRow(settingsList, 3, COL.teal)
 	local setMotionRow = mkRow(settingsList, 4, COL.purple)
-	local setHelpRow = mkRow(settingsList, 5, COL.amber)
+	local setGfxRow = mkRow(settingsList, 5, COL.green)
+	local setHelpRow = mkRow(settingsList, 6, COL.amber)
 
 	-- Cửa hàng 4 tab: từng mục có LayoutOrder cố định
 	local order = 0
@@ -5703,6 +6785,10 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		setMotionRow.label.Text = T("hud_set_motion")
 		setMotionRow.button.Text = T(if Effects.isReduceMotion() then "tag_on" else "tag_off")
+		setGfxRow.label.Text = T("hud_set_graphics")
+		local gfx = Effects.getGraphicsQuality()
+		local gfxKey = if gfx == 1 then "tag_gfx_low" elseif gfx == 2 then "tag_gfx_med" else "tag_gfx_high"
+		setGfxRow.button.Text = T(gfxKey)
 		setHelpRow.label.Text = T("help_title")
 		setHelpRow.button.Text = "?"
 	end
@@ -5831,6 +6917,7 @@ function HudController.init(remotes: ClientRemotes)
 		place(catLbl, L.catRect)
 		place(banner, L.banner)
 		place(toast, L.toast)
+		FtueGuideController.layout(L.toast)
 		for i, a in ipairs(actions) do
 			place(a.btn, L.actions[i])
 		end
@@ -5903,10 +6990,21 @@ function HudController.init(remotes: ClientRemotes)
 		Effects.playClick()
 		refreshSettingsTexts()
 	end)
+	local syncedGfxFromServer = false
+	local pendingGfxUntil = 0.0
 	setMotionRow.button.Activated:Connect(function()
 		Effects.setReduceMotion(not Effects.isReduceMotion())
 		Effects.playClick()
 		refreshSettingsTexts()
+	end)
+	setGfxRow.button.Activated:Connect(function()
+		local cur = Effects.getGraphicsQuality()
+		local nxt = (cur % 3) + 1
+		Effects.setGraphicsQuality(nxt)
+		pendingGfxUntil = os.clock() + 1.5
+		Effects.playClick()
+		refreshSettingsTexts()
+		remotes.setGraphics:FireServer(nxt)
 	end)
 	setHelpRow.button.Activated:Connect(function()
 		Effects.playClick()
@@ -5925,6 +7023,13 @@ function HudController.init(remotes: ClientRemotes)
 		local pd = st.playerData
 		if pd.loaded then
 			profileLoaded = true
+			if not syncedGfxFromServer or os.clock() >= pendingGfxUntil then
+				syncedGfxFromServer = true
+				if Effects.getGraphicsQuality() ~= pd.graphicsQuality then
+					Effects.setGraphicsQuality(pd.graphicsQuality)
+					refreshSettingsTexts()
+				end
+			end
 		end
 		local hasNotif = pd.dailyReady
 		if not hasNotif then
@@ -5949,10 +7054,18 @@ function HudController.init(remotes: ClientRemotes)
 		if narrowNow then
 			-- màn hẹp: bỏ tên phòng/tên máy cho chữ đủ to, đỏ khi máy đang bật
 			lblStatus.Text = F("hud_parts", { st.collectedCount, st.totalParts }) .. " · " .. tostring(st.phaseTimer) .. "s"
-			lblCoins.Text = tostring(pd.coins) .. " " .. T("tag_coins") .. " · " .. tostring(pd.hp) .. " HP"
+			if pd.friendBonusPct > 0 then
+				lblCoins.Text = tostring(pd.coins) .. " " .. T("tag_coins") .. " (+" .. tostring(pd.friendBonusPct) .. "%) · " .. tostring(pd.hp) .. " HP"
+			else
+				lblCoins.Text = tostring(pd.coins) .. " " .. T("tag_coins") .. " · " .. tostring(pd.hp) .. " HP"
+			end
 		else
 			lblStatus.Text = roomNm .. " · " .. F("hud_parts", { st.collectedCount, st.totalParts }) .. " · " .. cleanerTxt
-			lblCoins.Text = F("hud_coins_hp", { pd.coins, pd.hp })
+			if pd.friendBonusPct > 0 then
+				lblCoins.Text = F("hud_coins_hp", { pd.coins, pd.hp }) .. " · " .. F("hud_friend_bonus", { pd.friendBonusPct })
+			else
+				lblCoins.Text = F("hud_coins_hp", { pd.coins, pd.hp })
+			end
 		end
 		lblStatus.TextColor3 = if st.vacuumActive then COL.red else COL.ink
 		banner.Text = if lang == "vi" then st.bannerVi else st.bannerEn
@@ -5982,6 +7095,7 @@ function HudController.init(remotes: ClientRemotes)
 		maxBandCd = math.max(cdBand, Progression.bandCooldown(GameConfig.BAND_COOLDOWN, GameConfig.BAND_MIN_COOLDOWN, pd.upgrades.power_band or 0))
 		cdClock = os.clock()
 		WaypointController.update(st, lang, inTitle)
+		FtueGuideController.onState(st, lang, inTitle)
 		if mode == "shop" then
 			refreshShop(st)
 		end
@@ -6025,6 +7139,7 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		if lastState then
 			WaypointController.update(lastState, lang, false)
+			FtueGuideController.onState(lastState, lang, false)
 		end
 	end
 
@@ -6106,6 +7221,7 @@ function HudController.init(remotes: ClientRemotes)
 				WaypointController.update(st, lang, inTitle)
 			end
 		end
+		FtueGuideController.step(dt, lastState, lang, inTitle, Effects.isReduceMotion())
 	end)
 
 	remotes.stateSync.OnClientEvent:Connect(function(payload: unknown)
@@ -6200,7 +7316,7 @@ end
 return HudController
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300349"><Properties><string name="Name">HudLayout</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300352"><Properties><string name="Name">HudLayout</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/client/HudLayout.luau
 -- Pha 4.1 · Bố cục HUD theo kích thước màn hình (logic THUẦN → unit test các cỡ 320–1920px).
 -- Điện thoại (cảm ứng): 3 nút [E]/[F]/[R] xếp dọc bên phải, PHÍA TRÊN nút nhảy mặc định của Roblox,
@@ -6358,7 +7474,7 @@ end
 return HudLayout
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1300350"><Properties><string name="Name">WaypointController</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1300353"><Properties><string name="Name">WaypointController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/client/WaypointController.luau
 -- Điểm đánh dấu 3D cho 4 linh kiện, Máy Phóng To và vòng cảnh báo Mèo Boss vồ
 

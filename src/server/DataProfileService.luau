@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Progression = require(Shared:WaitForChild("Progression"))
+local AnalyticsManager = require(script.Parent:WaitForChild("AnalyticsManager"))
 
 type QuestState = GameTypes.QuestState
 
@@ -38,6 +39,7 @@ export type StoredProfile = {
 	equippedBackpack: string,
 	achievements: { [string]: boolean },
 	purchases: { string },
+	graphicsQuality: number,
 }
 
 -- nameEn/nameVi (nếu có) được chèn làm tham số {1} theo ngôn ngữ người chơi khi hiện toast
@@ -92,6 +94,7 @@ local function defaultProf(): StoredProfile
 		equippedBackpack = "no_backpack",
 		achievements = {},
 		purchases = {},
+		graphicsQuality = 3,
 	}
 end
 
@@ -190,6 +193,7 @@ local function decode(raw: { [string]: unknown }): StoredProfile
 			end
 		end
 	end
+	p.graphicsQuality = num(raw.graphicsQuality, 1, 3) or 3
 	return p
 end
 
@@ -370,12 +374,28 @@ local function touch(plr: Player, p: StoredProfile)
 	syncStats(plr, p)
 end
 
--- mult: hệ số Xu (x2 pass, VIP...) chỉ áp cho phần thưởng chơi game, không áp cho quà/mã/nạp
-function DataProfileService.addCoins(plr: Player, amount: number, mult: number)
+-- mult: hệ số Xu (x2 pass, VIP, FriendBonus...) chỉ áp cho phần thưởng chơi game, không áp cho quà/mã/nạp
+function DataProfileService.addCoins(plr: Player, amount: number, mult: number, txType: string?, itemSku: string?): number
 	local p = DataProfileService.get(plr)
 	local gain = math.floor(amount * (if amount > 0 then math.max(1, mult) else 1))
 	p.coins = math.max(0, p.coins + gain)
 	touch(plr, p)
+	if gain > 0 then
+		AnalyticsManager.logCoinSource(plr, gain, p.coins, txType or Enum.AnalyticsEconomyTransactionType.Gameplay.Name, itemSku)
+	elseif gain < 0 then
+		AnalyticsManager.logCoinSink(plr, -gain, p.coins, txType or Enum.AnalyticsEconomyTransactionType.Shop.Name, itemSku)
+	end
+	return gain
+end
+
+function DataProfileService.setGraphicsQuality(plr: Player, level: number): number
+	local clamped = Progression.clampGraphicsQuality(level)
+	local p = DataProfileService.get(plr)
+	if p.graphicsQuality ~= clamped then
+		p.graphicsQuality = clamped
+		touch(plr, p)
+	end
+	return clamped
 end
 
 -- Bản sao dạng StatGoal để truyền vào Progression (bảng Luau bất biến kiểu)
@@ -452,6 +472,7 @@ function DataProfileService.buyUpgrade(plr: Player, upgId: string): ActionResult
 	p.coins -= cost
 	p.upgrades[upgId] = lvl + 1
 	touch(plr, p)
+	AnalyticsManager.logCoinSink(plr, cost, p.coins, Enum.AnalyticsEconomyTransactionType.Shop.Name, "upgrade_" .. upgId)
 	return { ok = true, key = "msg_upgraded", args = { lvl + 1 }, nameEn = spec.nameEn, nameVi = spec.nameVi }
 end
 
@@ -465,7 +486,7 @@ function DataProfileService.claimDaily(plr: Player): ActionResult
 	p.streak = streak
 	p.lastDailyDay = today
 	local rew = GameConfig.DAILY_REWARDS[streak] or GameConfig.DAILY_REWARDS[1]
-	DataProfileService.addCoins(plr, rew, 1)
+	DataProfileService.addCoins(plr, rew, 1, Enum.AnalyticsEconomyTransactionType.TimedReward.Name, "reward_daily_" .. tostring(streak))
 	return { ok = true, key = "msg_daily", args = { rew, streak } }
 end
 
@@ -482,7 +503,7 @@ function DataProfileService.claimQuest(plr: Player, questId: string): ActionResu
 				return { ok = false, key = "msg_quest_not", args = {} }
 			end
 			p.questsClaimed[q.id] = true
-			DataProfileService.addCoins(plr, q.reward, 1)
+			DataProfileService.addCoins(plr, q.reward, 1, Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "quest_" .. q.id)
 			return { ok = true, key = "msg_quest", args = { q.reward } }
 		end
 	end
@@ -501,7 +522,7 @@ function DataProfileService.redeemCode(plr: Player, rawCode: string): ActionResu
 		return { ok = false, key = "msg_code_bad", args = {} }
 	end
 	p.redeemedCodes[code] = true
-	DataProfileService.addCoins(plr, rew, 1)
+	DataProfileService.addCoins(plr, rew, 1, Enum.AnalyticsEconomyTransactionType.TimedReward.Name, "reward_code_" .. code)
 	return { ok = true, key = "msg_code_ok", args = { rew } }
 end
 
@@ -522,10 +543,12 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, hasPass:
 		return { ok = false, key = "msg_invalid", args = {} }
 	end
 	if not p.ownedSkins[s.id] then
+		local spentCoins = 0
 		if s.passKey ~= nil and hasPass then
 			p.ownedSkins[s.id] = true
 		elseif p.coins >= s.cost then
 			p.coins -= s.cost
+			spentCoins = s.cost
 			p.ownedSkins[s.id] = true
 		else
 			return { ok = false, key = "msg_no_coins", args = {} }
@@ -536,6 +559,9 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, hasPass:
 			p.equippedBackpack = s.id
 		end
 		touch(plr, p)
+		if spentCoins > 0 then
+			AnalyticsManager.logCoinSink(plr, spentCoins, p.coins, Enum.AnalyticsEconomyTransactionType.Shop.Name, "skin_" .. s.id)
+		end
 		return { ok = true, key = "msg_skin_bought", args = {}, nameEn = s.nameEn, nameVi = s.nameVi }
 	end
 	if s.kind == "rope" then
@@ -569,7 +595,7 @@ function DataProfileService.hasPurchase(plr: Player, purchaseId: string): boolea
 	return table.find(p.purchases, purchaseId) ~= nil
 end
 
-function DataProfileService.recordPurchase(plr: Player, purchaseId: string, coins: number): (boolean, boolean)
+function DataProfileService.recordPurchase(plr: Player, purchaseId: string, coins: number, itemSku: string?): (boolean, boolean)
 	local uid = plr.UserId
 	local p = profiles[uid]
 	if not p or writing[uid] or closing[uid] then
@@ -613,6 +639,9 @@ function DataProfileService.recordPurchase(plr: Player, purchaseId: string, coin
 		table.remove(p.purchases, 1)
 	end
 	syncStats(plr, p)
+	if gain > 0 then
+		AnalyticsManager.logCoinSource(plr, gain, p.coins, Enum.AnalyticsEconomyTransactionType.IAP.Name, itemSku or "iap_product")
+	end
 	return true, false
 end
 
